@@ -7,6 +7,10 @@ const {authorCommands} = require('../src/publisher-styles');
 
 test('validates document options and generates each corresponding author for publisher styles', () => {
   assert.equal(normalizeDocumentOptions().lineNumbers, 'default');
+  assert.equal(normalizeDocumentOptions().showWordCount, null);
+  assert.equal(normalizeDocumentOptions({showWordCount:true}).showWordCount, true);
+  assert.equal(normalizeDocumentOptions({showWordCount:false}).showWordCount, false);
+  assert.throws(() => normalizeDocumentOptions({showWordCount:'yes'}), /showWordCount/);
   assert.throws(() => normalizeDocumentOptions({paperSize:'huge'}), /paperSize/);
   const authors = [{name:'Alice',email:'alice@example.org',corresponding:true},{name:'Bob',email:'bob@example.org',corresponding:true}];
   for (const style of ['apa7','elsevier','ieee','acm','revtex','springer']) {

@@ -95,7 +95,7 @@ function ieeeTables(document) {
   return document;
 }
 
-function publisherTemplate(base, style, showKeywords = false) {
+function publisherTemplate(base, style, showKeywords = false, wordCount = null) {
   const titleStart = '$if(title)$\n\\title{';
   const titleIndex = base.indexOf(titleStart);
   const begin = base.indexOf('\\begin{document}', titleIndex);
@@ -115,9 +115,10 @@ function publisherTemplate(base, style, showKeywords = false) {
   const keywords = '$for(keywords)$$keywords$$sep$, $endfor$';
   const standardKeywords = `$if(keywords)$\n\\par\\noindent\\textbf{Keywords:} ${keywords}\\par\n$endif$`;
   const ieeeKeywords = `$if(keywords)$\n\\begin{IEEEkeywords}\n${keywords}\n\\end{IEEEkeywords}\n$endif$`;
+  const countLine = Number.isSafeInteger(wordCount) && wordCount >= 0 ? `\n\\par\\noindent\\textbf{Word count:} ${wordCount.toLocaleString('en-US')}\\par\n` : '';
   if (style === 'ieee' || style === 'generic') {
-    if (!showKeywords) return base;
-    const visible = style === 'ieee' ? ieeeKeywords : standardKeywords;
+    if (!showKeywords && !countLine) return base;
+    const visible = (showKeywords ? (style === 'ieee' ? ieeeKeywords : standardKeywords) : '') + countLine;
     return base.replace(marker, () => marker.replace('\\end{abstract}\n$endif$\n$endif$', () => `\\end{abstract}\n$endif$\n${visible}\n$endif$`));
   }
   const end = base.indexOf('\\begin{document}', base.indexOf(titleStart));
@@ -128,16 +129,16 @@ function publisherTemplate(base, style, showKeywords = false) {
   let head = '', front = '';
   if (style === 'apa7') {
     head = `${title}\n\\shorttitle{$title$}\n${author}\n$if(abstract)$\\abstract{$abstract$}$endif$\n${showKeywords ? `$if(keywords)$\\keywords{${keywords}}$endif$` : ''}\n\\date{$date$}\n`;
-    front = `$if(title)$\\maketitle$endif$${showKeywords ? `$if(abstract)$$else$${standardKeywords}$endif$` : ''}`;
+    front = `$if(title)$\\maketitle$endif$${showKeywords ? `$if(abstract)$$else$${standardKeywords}$endif$` : ''}${countLine}`;
   } else if (style === 'acm') {
     head = `${title}\n${author}\n${showKeywords ? `$if(keywords)$\\keywords{${keywords}}$endif$` : ''}\n\\acmConference{}{}{}\n\\settopmatter{printacmref=false}\n\\date{$date$}\n`;
-    front = '$if(abstract)$\\begin{abstract}\n$abstract$\n\\end{abstract}$endif$\n$if(title)$\\maketitle$endif$';
+    front = '$if(abstract)$\\begin{abstract}\n$abstract$\n\\end{abstract}$endif$\n$if(title)$\\maketitle$endif$' + countLine;
   } else if (style === 'revtex') {
-    front = `${title}\n${author}\n$if(date)$\\date{$date$}$endif$\n$if(abstract)$\\begin{abstract}\n$abstract$\n\\end{abstract}$endif$\n${showKeywords ? `$if(keywords)$\\keywords{${keywords}}$endif$` : ''}\n$if(title)$\\maketitle$endif$`;
+    front = `${title}\n${author}\n$if(date)$\\date{$date$}$endif$\n$if(abstract)$\\begin{abstract}\n$abstract$\n\\end{abstract}$endif$\n${showKeywords ? `$if(keywords)$\\keywords{${keywords}}$endif$` : ''}\n$if(title)$\\maketitle$endif$${countLine}`;
   } else if (style === 'elsevier') {
-    front = `\\begin{frontmatter}\n${title}\n${author}\n$if(abstract)$\\begin{abstract}\n$abstract$\n\\end{abstract}$endif$\n${showKeywords ? '$if(keywords)$\\begin{keyword}$for(keywords)$$keywords$$sep$ \\sep $endfor$\\end{keyword}$endif$' : ''}\n\\end{frontmatter}`;
+    front = `\\begin{frontmatter}\n${title}\n${author}\n$if(abstract)$\\begin{abstract}\n$abstract$\n\\end{abstract}$endif$\n${showKeywords ? '$if(keywords)$\\begin{keyword}$for(keywords)$$keywords$$sep$ \\sep $endfor$\\end{keyword}$endif$' : ''}\n\\end{frontmatter}${countLine}`;
   } else if (style === 'springer') {
-    front = `\\newcommand{\\scholarCslBibItem}[2][]{\\item\\hypertarget{#2}{}}\n\\ifdefined\\CSLReferences\\AtBeginEnvironment{CSLReferences}{\\let\\bibitem\\scholarCslBibItem}\\fi\n${title}\n${author}\n$if(abstract)$\\abstract{$abstract$}$endif$\n${showKeywords ? `$if(keywords)$\\keywords{${keywords}}$endif$` : ''}\n$if(title)$\\maketitle$endif$`;
+    front = `\\newcommand{\\scholarCslBibItem}[2][]{\\item\\hypertarget{#2}{}}\n\\ifdefined\\CSLReferences\\AtBeginEnvironment{CSLReferences}{\\let\\bibitem\\scholarCslBibItem}\\fi\n${title}\n${author}\n$if(abstract)$\\abstract{$abstract$}$endif$\n${showKeywords ? `$if(keywords)$\\keywords{${keywords}}$endif$` : ''}\n$if(title)$\\maketitle$endif$${countLine}`;
   } else return base;
   return before + head + after.replace(marker, () => front);
 }

@@ -58,3 +58,22 @@ test('citation insertion also works with CodeMirror 5 and does not replace selec
   assert.equal(head,text.length);
   assert.equal(operations,1);
 });
+
+test('comments wrap the exact selection and refuse changed or unsupported selections', () => {
+  let text='The selected claim is here.', from=4, to=18;
+  const commands={};
+  const view={editable:true,state:{doc:{toString:()=>text},selection:{main:{get from(){return from;},get to(){return to;}}}},focus:()=>{},dispatch:({changes})=>{text=text.slice(0,changes.from)+changes.insert+text.slice(changes.to);}};
+  script.plugin({cm6:true,editor:view,registerCommand:(name,fn)=>{commands[name]=fn;}});
+  const snapshot=commands.scholar__commentSnapshot();
+  assert.deepEqual(commands.scholar__insertComment(snapshot.text,from,to,'Check source.'),{ok:true});
+  assert.equal(text,'The <!-- scholar:highlight -->selected claim<!-- scholar:end-highlight --><!-- Check source. --> is here.');
+  assert.deepEqual(commands.scholar__insertComment(snapshot.text,from,to,'Again'),{ok:false,reason:'changed'});
+  text='Select **bold**'; from=7; to=text.length;
+  assert.deepEqual(commands.scholar__insertComment(text,from,to,'Note'),{ok:false,reason:'complex'});
+  text='Plain'; from=0; to=5;
+  assert.deepEqual(commands.scholar__insertComment(text,from,to,'bad --> text'),{ok:false,reason:'comment'});
+  for (const value of ['```js\nexample\n```','`example`','---\ntitle: example\n---\ntext','text $example$ here']) {
+    text=value; from=text.indexOf('example'); to=from+7;
+    assert.deepEqual(commands.scholar__insertComment(text,from,to,'note'),{ok:false,reason:'context'});
+  }
+});

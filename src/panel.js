@@ -12,6 +12,7 @@ const saveAuthorsButton = document.querySelector('#save-metadata');
 const reloadMetadataButton = document.querySelector('#reload-metadata');
 const metadataYaml = document.querySelector('#metadata-yaml');
 const metadataFields = Object.fromEntries(['title','subtitle','date','keywords'].map(key => [key, document.querySelector(`#metadata-${key}`)]));
+const readMetadataFields = () => Object.fromEntries(Object.entries(metadataFields).map(([key, input]) => [key, input.type === 'checkbox' ? input.checked : input.value]));
 const footnoteText = document.querySelector('#footnote-text');
 const footnoteStatus = document.querySelector('#footnote-status');
 let authorNoteId = null, authorRevision = 0, metadataBase = null;
@@ -21,6 +22,47 @@ const send = message => webviewApi.postMessage(message);
 const toolToggles = [...document.querySelectorAll('.tool-toggle')];
 const exportMenu = document.querySelector('#export-menu');
 const citeMenu = document.querySelector('#cite-menu');
+const countMenu = document.querySelector('#count-menu');
+const toolbarTooltip = document.querySelector('#toolbar-tooltip');
+let tooltipTimer = null, tooltipTarget = null;
+function hideToolbarTooltip() { clearTimeout(tooltipTimer); tooltipTimer = null; tooltipTarget = null; toolbarTooltip.hidden = true; }
+function showToolbarTooltip(target) {
+  clearTimeout(tooltipTimer);
+  tooltipTarget = target;
+  tooltipTimer = setTimeout(() => {
+    if (tooltipTarget !== target) return;
+    const label = target.getAttribute('aria-label');
+    if (!label) return;
+    toolbarTooltip.textContent = label;
+    toolbarTooltip.hidden = false;
+    const rect = target.getBoundingClientRect(), tip = toolbarTooltip.getBoundingClientRect();
+    const left = Math.max(6, Math.min(rect.left + rect.width / 2 - tip.width / 2, window.innerWidth - tip.width - 6));
+    const top = rect.bottom + 6 + tip.height <= window.innerHeight ? rect.bottom + 6 : Math.max(6, rect.top - tip.height - 6);
+    toolbarTooltip.style.left = `${left}px`;
+    toolbarTooltip.style.top = `${top}px`;
+  }, 400);
+}
+for (const target of document.querySelectorAll('.toolbar > button, .toolbar > details > summary, .zoom > button')) {
+  // Native title popups are unreliable over SVGs in the embedded webview and
+  // would duplicate the panel tooltip in browsers.
+  target.removeAttribute('title');
+  target.addEventListener('pointerenter', () => showToolbarTooltip(target));
+  target.addEventListener('pointerleave', hideToolbarTooltip);
+  target.addEventListener('pointerdown', hideToolbarTooltip);
+  target.addEventListener('focus', () => { if (target.matches(':focus-visible')) showToolbarTooltip(target); });
+  target.addEventListener('blur', hideToolbarTooltip);
+}
+window.addEventListener('resize', hideToolbarTooltip);
+window.addEventListener('scroll', hideToolbarTooltip, true);
+function positionCountMenu() {
+  if (!countMenu.open) return;
+  const popup = countMenu.querySelector('.count-details');
+  popup.style.left = '0px';
+  const rect = popup.getBoundingClientRect();
+  popup.style.left = `${Math.min(0, window.innerWidth - 8 - rect.right) + Math.max(0, 8 - rect.left)}px`;
+}
+countMenu.addEventListener('toggle', positionCountMenu);
+window.addEventListener('resize', positionCountMenu);
 function openTool(selected) {
   for (const button of toolToggles) {
     const open = button === selected;
@@ -28,9 +70,21 @@ function openTool(selected) {
     document.getElementById(button.getAttribute('aria-controls')).hidden = !open;
   }
 }
-for (const button of toolToggles) button.addEventListener('click', () => { citeMenu.open = false; openTool(button.getAttribute('aria-expanded') === 'true' ? null : button); });
+for (const button of toolToggles) button.addEventListener('click', () => {
+  citeMenu.open = false;
+  const opening = button.getAttribute('aria-expanded') !== 'true';
+  openTool(opening ? button : null);
+  if (opening && button.id === 'comment-toggle') { document.querySelector('#comment-status').textContent = 'Checking selection…'; send({type:'commentSnapshot'}); }
+});
+const commentText = document.querySelector('#comment-text');
+const commentInsert = document.querySelector('#insert-comment');
+const commentStatus = document.querySelector('#comment-status');
+const commentSelection = document.querySelector('#comment-selection');
+commentInsert.addEventListener('click', () => { commentInsert.disabled = true; commentStatus.textContent = 'Adding comment…'; send({type:'insertComment',text:commentText.value}); });
 document.addEventListener('keydown', event => {
   if (event.key !== 'Escape') return;
+  hideToolbarTooltip();
+  if (countMenu.open) { countMenu.open = false; countMenu.querySelector('summary').focus(); return; }
   if (citeMenu.open) { citeMenu.open = false; citeMenu.querySelector('summary').focus(); return; }
   if (exportMenu.open) { exportMenu.open = false; exportMenu.querySelector('summary').focus(); return; }
   const open = toolToggles.find(button => button.getAttribute('aria-expanded') === 'true');
@@ -42,7 +96,7 @@ const exampleStatus = document.querySelector('#example-status');
 exampleButton.addEventListener('click', () => { exampleButton.disabled = true; exampleStatus.hidden = false; exampleStatus.textContent = 'Creating example paper…'; send({type:'createExample'}); });
 document.querySelector('#open-pdf').addEventListener('click', () => send({ type: 'openPdf' }));
 const detachButton = document.querySelector('#detach-preview');
-if (window.scholarDetached) { detachButton.textContent = 'Return to Joplin'; detachButton.title = 'Close this window and restore the Scholar panel'; }
+if (window.scholarDetached) { detachButton.querySelector('.tool-label').textContent = 'Return to Joplin'; detachButton.setAttribute('aria-label','Return to Joplin'); }
 window.addEventListener('beforeunload', event => { if (window.scholarDetached && authorDrafts.size) { event.preventDefault(); event.returnValue = ''; } });
 detachButton.addEventListener('click', () => {
   if (authorDrafts.size) {
@@ -53,7 +107,7 @@ detachButton.addEventListener('click', () => {
   if (window.scholarDetached) window.scholarReturn();
   else send({type:'detach'});
 });
-document.addEventListener('click', event => { if (exportMenu.open && !exportMenu.contains(event.target)) exportMenu.open = false; if (citeMenu.open && !citeMenu.contains(event.target)) citeMenu.open = false; });
+document.addEventListener('click', event => { if (exportMenu.open && !exportMenu.contains(event.target)) exportMenu.open = false; if (citeMenu.open && !citeMenu.contains(event.target)) citeMenu.open = false; if (countMenu.open && !countMenu.contains(event.target)) countMenu.open = false; });
 document.querySelector('#export-pdf').addEventListener('click', () => { exportMenu.open = false; send({ type: 'export', format: 'pdf' }); });
 document.querySelector('#export-tex').addEventListener('click', () => { exportMenu.open = false; send({ type: 'export', format: 'tex' }); });
 document.querySelector('#export-bundle').addEventListener('click', () => { exportMenu.open = false; send({ type:'export', format:'bundle' }); });
@@ -74,7 +128,7 @@ function metadataChanged(authorsChanged = false) {
   if (!authorNoteId || !metadataBase) return;
   authorRevision++;
   const previous = authorDrafts.get(authorNoteId);
-  authorDrafts.set(authorNoteId, {base:metadataBase, authors:readAuthors(), fields:Object.fromEntries(Object.entries(metadataFields).map(([key, input])=>[key,input.value])), yaml:metadataYaml.value, authorsChanged:authorsChanged || !!previous?.authorsChanged, revision:authorRevision});
+  authorDrafts.set(authorNoteId, {base:metadataBase, authors:readAuthors(), fields:readMetadataFields(), yaml:metadataYaml.value, authorsChanged:authorsChanged || !!previous?.authorsChanged, revision:authorRevision});
   authorsStatus.textContent = 'Unsaved changes';
 }
 function authorChanged() { metadataChanged(true); }
@@ -123,7 +177,7 @@ function setMetadataEnabled(enabled) {
 saveAuthorsButton.addEventListener('click', () => {
   if (!authorNoteId || !metadataBase) return;
   if (!authorDrafts.has(authorNoteId) && !metadataBase.legacy) { authorsStatus.textContent = 'No metadata changes to save.'; return; }
-  const draft = authorDrafts.get(authorNoteId) || {base:metadataBase, authors:readAuthors(), fields:Object.fromEntries(Object.entries(metadataFields).map(([key,input])=>[key,input.value])), yaml:metadataYaml.value, authorsChanged:false, revision:authorRevision};
+  const draft = authorDrafts.get(authorNoteId) || {base:metadataBase, authors:readAuthors(), fields:readMetadataFields(), yaml:metadataYaml.value, authorsChanged:false, revision:authorRevision};
   const fields = Object.fromEntries(Object.entries(draft.fields).filter(([key,value])=>value !== draft.base.fields[key] && !draft.base.complex.includes(key)));
   setMetadataEnabled(false); authorsStatus.textContent = 'Saving…';
   send({type:'saveMetadata', noteId:authorNoteId, version:draft.base.version, yaml:draft.yaml, yamlChanged:draft.yaml !== draft.base.yaml, fields, authors:draft.authors, authorsChanged:draft.authorsChanged, revision:draft.revision});
@@ -180,12 +234,36 @@ let documentStyleNoteId = null;
 documentStyleSelect.addEventListener('change', () => { documentStyleSelect.disabled = true; documentStyleStatus.hidden = false; documentStyleStatus.textContent = 'Saving document style…'; send({type:'setDocumentStyle', noteId:documentStyleNoteId, value:documentStyleSelect.value}); });
 const documentOptionsKeys = ['lineNumbers', 'affiliations', 'spacing', 'sections', 'paperSize'];
 const documentOptionInputs = Object.fromEntries(documentOptionsKeys.map(key => [key, document.querySelector(`#option-${key}`)]));
+const showWordCountInput = document.querySelector('#option-showWordCount');
+const showCommentsInput = document.querySelector('#option-showComments');
+let showWordCountOverride = null;
 const documentOptionsStatus = document.querySelector('#document-options-status');
 let documentOptionsNoteId = null;
 for (const input of Object.values(documentOptionInputs)) input.addEventListener('change', () => {
   if (!documentOptionsNoteId) return;
-  const value = Object.fromEntries(documentOptionsKeys.map(key => [key, documentOptionInputs[key].value]));
+  const value = {...Object.fromEntries(documentOptionsKeys.map(key => [key, documentOptionInputs[key].value])), showWordCount:showWordCountOverride, showComments:showCommentsInput.checked};
   for (const element of Object.values(documentOptionInputs)) element.disabled = true;
+  showWordCountInput.disabled = true;
+  showCommentsInput.disabled = true;
+  documentOptionsStatus.textContent = 'Saving document options…';
+  send({type:'setDocumentOptions', noteId:documentOptionsNoteId, value});
+});
+showWordCountInput.addEventListener('change', () => {
+  if (!documentOptionsNoteId) return;
+  showWordCountOverride = showWordCountInput.checked;
+  const value = {...Object.fromEntries(documentOptionsKeys.map(key => [key, documentOptionInputs[key].value])), showWordCount:showWordCountOverride, showComments:showCommentsInput.checked};
+  for (const element of Object.values(documentOptionInputs)) element.disabled = true;
+  showWordCountInput.disabled = true;
+  showCommentsInput.disabled = true;
+  documentOptionsStatus.textContent = 'Saving document options…';
+  send({type:'setDocumentOptions', noteId:documentOptionsNoteId, value});
+});
+showCommentsInput.addEventListener('change', () => {
+  if (!documentOptionsNoteId) return;
+  const value = {...Object.fromEntries(documentOptionsKeys.map(key => [key, documentOptionInputs[key].value])), showWordCount:showWordCountOverride, showComments:showCommentsInput.checked};
+  for (const element of Object.values(documentOptionInputs)) element.disabled = true;
+  showWordCountInput.disabled = true;
+  showCommentsInput.disabled = true;
   documentOptionsStatus.textContent = 'Saving document options…';
   send({type:'setDocumentOptions', noteId:documentOptionsNoteId, value});
 });
@@ -227,14 +305,27 @@ new ResizeObserver(() => {
 webviewApi.onMessage(event => {
   const message = event && event.message && typeof event.message === 'object' ? event.message : event;
   if (!message || typeof message !== 'object') return;
+  if (message.type === 'toolbarStyle') { hideToolbarTooltip(); document.querySelector('.app').classList.toggle('toolbar-icons', message.value !== 'text'); }
+  if (message.type === 'commentSelection') { commentSelection.textContent = `Selected: ${message.selected}`; commentText.disabled = false; commentInsert.disabled = false; commentStatus.textContent = 'Enter your comment, then choose Add comment.'; commentText.focus(); }
+  if (message.type === 'commentError') { commentStatus.textContent = message.message; commentInsert.disabled = !message.canRetry; if (!message.canRetry) { commentText.disabled = true; commentSelection.textContent = ''; } }
+  if (message.type === 'commentInserted') { commentStatus.textContent = message.message; commentSelection.textContent = ''; commentText.value = ''; commentText.disabled = true; commentInsert.disabled = true; }
+  if (message.type === 'countWaiting') { document.querySelector('#count-summary').textContent = 'Counting…'; document.querySelector('#count-detail').textContent = 'Updating paper statistics…'; }
+  if (message.type === 'countClear') { document.querySelector('#count-summary').textContent = 'Words: —'; document.querySelector('#count-detail').textContent = 'Select a note to count.'; }
+  if (message.type === 'countError') { document.querySelector('#count-summary').textContent = 'Count unavailable'; document.querySelector('#count-detail').textContent = message.message; }
+  if (message.type === 'count') { const value = message.counts; const f = n => Number(n).toLocaleString(); document.querySelector('#count-summary').textContent = `${f(value.words)} words`; document.querySelector('#count-detail').textContent = `Characters: ${f(value.characters)} including spaces; ${f(value.charactersWithoutSpaces)} excluding spaces.`; }
   if (message.type === 'writingWarning') { const warning=document.querySelector('#writing-warning'); warning.textContent=message.message || ''; warning.hidden=!message.message; }
   if (message.type === 'projectInserted' || message.type === 'projectError') document.querySelector('#project-status').textContent=message.message;
   if (message.type === 'exampleCreating') { exampleButton.disabled = true; exampleStatus.hidden = false; exampleStatus.textContent = 'Creating example paper…'; }
   if (message.type === 'exampleCreated' || message.type === 'exampleError') { exampleButton.disabled = false; exampleStatus.hidden = false; exampleStatus.textContent = message.message; }
-  if (message.type === 'paperChanged') { styleNoteId = null; styleSelect.disabled = true; styleStatus.hidden = true; documentStyleNoteId = null; documentStyleSelect.disabled = true; documentStyleStatus.hidden = true; documentOptionsNoteId = null; for (const input of Object.values(documentOptionInputs)) input.disabled = true; documentOptionsStatus.textContent = 'Loading document options…'; citationKind = null; citationNoteId = null; citationTargets = []; for (const button of citationKinds) button.disabled = true; renderCitationTargets(); if (citeMenu.open) send({type:'loadCitationTargets'}); }
+  if (message.type === 'paperChanged') { commentText.disabled = true; commentInsert.disabled = true; commentSelection.textContent = ''; commentStatus.textContent = 'Select text in the Markdown editor.'; styleNoteId = null; styleSelect.disabled = true; styleStatus.hidden = true; documentStyleNoteId = null; documentStyleSelect.disabled = true; documentStyleStatus.hidden = true; documentOptionsNoteId = null; for (const input of Object.values(documentOptionInputs)) input.disabled = true; showWordCountInput.disabled = true; showCommentsInput.disabled = true; documentOptionsStatus.textContent = 'Loading document options…'; citationKind = null; citationNoteId = null; citationTargets = []; for (const button of citationKinds) button.disabled = true; renderCitationTargets(); if (citeMenu.open) send({type:'loadCitationTargets'}); }
   if (message.type === 'documentOptions') {
     documentOptionsNoteId = message.noteId;
     for (const key of documentOptionsKeys) { documentOptionInputs[key].value = message.value[key]; documentOptionInputs[key].disabled = !message.noteId; }
+    showWordCountOverride = message.value.showWordCount ?? null;
+    showWordCountInput.checked = showWordCountOverride ?? !!message.legacyWordCount;
+    showWordCountInput.disabled = !message.noteId;
+    showCommentsInput.checked = !!message.value.showComments;
+    showCommentsInput.disabled = !message.noteId;
     for (const option of documentOptionInputs.affiliations.options) if (option.value !== 'default') option.disabled = !!message.locked;
     for (const option of documentOptionInputs.spacing.options) if (option.value !== 'default') option.disabled = !!message.spacingLocked;
     const notices = [];
@@ -244,7 +335,7 @@ webviewApi.onMessage(event => {
     if (message.overrides?.length) notices.push(`YAML takes precedence: ${message.overrides.join(', ')}.`);
     documentOptionsStatus.textContent = !message.noteId ? 'Select a note.' : notices.join(' ') || 'Saved with this note. Changes apply to preview and exports.';
   }
-  if (message.type === 'documentOptionsError') { for (const input of Object.values(documentOptionInputs)) input.disabled = !documentOptionsNoteId; documentOptionsStatus.textContent = message.message; }
+  if (message.type === 'documentOptionsError') { for (const input of Object.values(documentOptionInputs)) input.disabled = !documentOptionsNoteId; showWordCountInput.disabled = !documentOptionsNoteId; showCommentsInput.disabled = !documentOptionsNoteId; documentOptionsStatus.textContent = message.message; }
   if (message.type === 'documentStyle') {
     documentStyleNoteId = message.noteId;
     documentStyleSelect.value = message.value;
@@ -275,7 +366,7 @@ webviewApi.onMessage(event => {
     else {
       const draft = authorDrafts.get(authorNoteId); metadataBase = draft?.base || message.metadata; authorRevision = draft?.revision || 0;
       renderAuthors(draft?.authors || metadataBase.authors);
-      for (const [key,input] of Object.entries(metadataFields)) input.value = draft?.fields[key] ?? metadataBase.fields[key] ?? '';
+      for (const [key,input] of Object.entries(metadataFields)) { const value = draft?.fields[key] ?? metadataBase.fields[key]; if (input.type === 'checkbox') input.checked = !!value; else input.value = value ?? ''; }
       metadataYaml.value = draft?.yaml ?? metadataBase.yaml;
       setMetadataEnabled(true);
       authorsStatus.textContent = draft ? (draft.base.version !== message.metadata.version ? 'The note metadata changed. Copy your draft and reload before saving.' : 'Unsaved changes') : metadataBase.authorsError ? `Edit authors in Full YAML: ${metadataBase.authorsError}` : metadataBase.legacy ? 'Older authors are stored separately. Save metadata to add them to this note.' : metadataBase.complex.length ? `Edit ${metadataBase.complex.join(', ')} in Full YAML.` : 'Saved in the note’s YAML metadata.';

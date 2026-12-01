@@ -70,6 +70,8 @@ Headings organise the paper, and `[toc]` produces the table of contents. The sep
 
 Scholar rebuilds after edits; adjust the delay in **Settings → Joplin Scholar**, or use **Refresh**. Scroll and select text in the preview. Click a contents entry or a cross-reference number to jump to its target. Use the zoom controls or hold Shift while turning the wheel; without Shift, the wheel scrolls. **Open PDF** opens a snapshot in the default viewer; open it again after editing. **Detach** opens the live preview and controls in a separate browser window; **Return to Joplin** restores the panel.
 
+The panel shows an estimated word count; click it for character counts and the counting rules. **Document options → Show word count in document** prints the count near the abstract. The number is recalculated for each export. Check the counting rules against the intended journal.
+
 The **Document style** dropdown changes layout for this note and its exports; YAML layout fields take precedence. **Document options** adds line numbers, moves affiliations to the end, changes line spacing, numbers sections, or switches between A4 and US Letter. Some publisher classes control affiliation placement. Choices include book and report layouts, KOMA-Script, Memoir, ClassicThesis, Tufte, APA 7, Elsevier, IEEE, ACM, REVTeX and Springer Nature. Book layouts turn top-level headings into chapters. Each style needs its corresponding TeX package; Springer Nature's `sn-jnl.cls` can be configured in Scholar settings. IEEE tables occupy full-width pages. Publisher and thesis layouts are starting points; follow the journal's or university's instructions. **Citation style** controls references independently.
 
 ## Mathematics and numbered equations
@@ -108,6 +110,20 @@ For Table \@ref(tab:workflow), write a Pandoc pipe table or insert a table using
 | Share | Choose an export | Save PDF or LaTeX |
 
 Table: A practical workflow for a paper written in Joplin. {#tab:workflow}
+
+## Reviewing with comments
+
+This example includes <!-- scholar:highlight -->a passage that needs a source<!-- scholar:end-highlight --><!-- Add a source here. -->. In **Document options**, turn on **Show comments in PDF margins** to highlight the passage and see the note beside it. The option is off by default; turn it off again for a clean submission.
+
+To add your own, select plain text on one source line in Joplin's Markdown editor, choose **Add comment**, and enter your note. Scholar stores the note and selection markers as HTML comments in the Markdown. You can edit them there. Anyone with the source can read the comments; they are not reply threads.
+
+You can also write a standalone HTML comment or an R Markdown comment block. The following is a review note in a block, not R code to execute:
+
+```{comment}
+Check this paragraph with a coauthor.
+```
+
+Review mode needs the LaTeX `todonotes` package; highlighted passages also need `soul`. Comments are treated as plain text. The **Add comment** action currently supports plain selections on one source line, outside code and mathematics.
 
 ## Footnotes
 

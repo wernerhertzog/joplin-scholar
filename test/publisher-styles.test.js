@@ -27,7 +27,7 @@ test('publisher templates retain the example paper and export self-contained LaT
   const note = {id:'example', title:'Writing a Paper with Joplin Scholar', body};
   const data = {resourcePath:async()=>path.join(root,'examples/example-workflow.png')};
   const engine = process.env.SCHOLAR_TEST_ENGINE || '/Library/TeX/texbin/xelatex';
-  const options = {pandoc:process.env.SCHOLAR_TEST_PANDOC, engine, springerClass:process.env.SCHOLAR_TEST_SPRINGER_CLASS || ''};
+  const options = {pandoc:process.env.SCHOLAR_TEST_PANDOC, engine, springerClass:process.env.SCHOLAR_TEST_SPRINGER_CLASS || '', documentOptions:{showWordCount:true}};
   const targets = [['koma','scrartcl'],['apa7','apa7'],['elsevier','elsarticle'],['ieee','IEEEtran'],['acm','acmart'],['revtex','revtex4-2'],['springer','sn-jnl']];
   for (const [id, cls] of targets) await t.test(id, {timeout:60000}, async t => {
     if (id === 'springer' && !options.springerClass) return t.skip('Set SCHOLAR_TEST_SPRINGER_CLASS to the official sn-jnl.cls.');
@@ -45,7 +45,7 @@ test('publisher templates retain the example paper and export self-contained LaT
       let text = '';
       for (let page = 1; page <= doc.numPages; page++) text += (await (await doc.getPage(page)).getTextContent()).items.map(item=>item.str).join(' ')+'\n';
       await doc.destroy();
-      for (const expected of ['A sample subtitle','Alice Example','Benjamin Sample','Example University','Centre for Open Scholarship','alice@example.org','ben@example.org','Joplin Scholar brings','A compact writing workflow','A practical workflow','References','sentinelalpha','sentinelbeta']) {
+      for (const expected of ['A sample subtitle','Alice Example','Benjamin Sample','Example University','Centre for Open Scholarship','alice@example.org','ben@example.org','Joplin Scholar brings','A compact writing workflow','A practical workflow','References','sentinelalpha','sentinelbeta','Word count:']) {
         assert.ok(text.includes(expected), `${id} PDF is missing ${expected}`);
       }
       outdir = await fs.mkdtemp(path.join(os.tmpdir(),'scholar-style-export-'));

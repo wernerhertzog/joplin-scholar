@@ -31,7 +31,7 @@ test('plugin rebuilds on edits, avoids stale note previews, and exports the sele
     process.env.SCHOLAR_TEST_OPEN_RECORD = recordFile;
   }
   let openedSnapshot;
-  let callbacks = {}, sent = [], note = { id: 'a', title: 'First', body: 'Text' }, start, clipboard = '', panelHtml = '', panelVisible = true;
+  let callbacks = {}, sent = [], note = { id: 'a', title: 'First', body: 'Text' }, start, clipboard = '', panelHtml = '', panelVisible = true, commentSelection = null;
   const commands = {}, toolbarButtons = [], cssFiles = [];
   const authorData = new Map(), migratedData = new Map(), styleData = new Map(), documentStyleData = new Map(), documentOptionsData = new Map();
   const storeFor = key => key.endsWith('authors-migrated') ? migratedData : key.endsWith('citation-style') ? styleData : key.endsWith('document-style') ? documentStyleData : key.endsWith('document-options') ? documentOptionsData : authorData;
@@ -42,6 +42,8 @@ test('plugin rebuilds on edits, avoids stale note previews, and exports the sele
     views: { panels: { create:async()=> 'p', setHtml:async(_,html)=>{panelHtml=html;}, addScript:async()=>{}, postMessage:(_,m)=>sent.push(m), onMessage:async(_,fn)=>{callbacks.message=fn;}, visible:async()=>panelVisible, show:async(_,value)=>{panelVisible=value;} }, menuItems: {create:async()=>{}}, toolbarButtons:{create:async(...args)=>toolbarButtons.push(args)}, dialogs: {showOpenDialog:async()=>[root]} },
     window:{loadChromeCssFile:async file=>cssFiles.push(file)},
     commands: {register:async command=>{commands[command.name]=command;}, execute:async(command,opts)=>{if(command==='editor.execCommand'){
+      if(opts.name==='scholar__commentSnapshot') return commentSelection ? {ok:true,text:note.body,...commentSelection} : {ok:false,reason:'readonly'};
+      if(opts.name==='scholar__insertComment') {const [expected,from,to,comment]=opts.args;if(note.body!==expected)return {ok:false,reason:'changed'};note.body=note.body.slice(0,from)+'<!-- scholar:highlight -->'+note.body.slice(from,to)+'<!-- scholar:end-highlight --><!-- '+comment+' -->'+note.body.slice(to);return {ok:true};}
       if(opts.name==='scholar__citationSnapshot') return {ok:true,text:note.body,head:note.body.length};
       if(opts.name==='scholar__insertCitation') {const [expected,head,reference,change]=opts.args;if(note.body!==expected || note.body.length!==head)return {ok:false,reason:'changed'};const edits=[{from:head,to:head,insert:reference},...(change?[change]:[])].sort((a,b)=>b.from-a.from);for(const edit of edits)note.body=note.body.slice(0,edit.from)+edit.insert+note.body.slice(edit.to);return {ok:true};}
       const [expected,oldHead,newHead]=opts.args;if(note.body!==expected)return {ok:false,reason:'changed'};note.body=newHead+note.body.slice(oldHead.length);return {ok:true};
@@ -71,6 +73,14 @@ test('plugin rebuilds on edits, avoids stale note previews, and exports the sele
     assert.ok(sent.some(m=>m.type==='metadata' && m.noteId==='b' && m.metadata.fields.title==='Second' && m.metadata.titleFromNote));
     const previews = sent.filter(m=>m.type==='pdf');
     assert.equal(previews.length, 1); assert.equal(previews[0].title, 'Second');
+    commentSelection={from:0,to:9};
+    await callbacks.message({type:'commentSnapshot'});
+    assert.equal(sent.findLast(m=>m.type==='commentSelection').selected,'Different');
+    await callbacks.message({type:'insertComment',text:'Check this.'});
+    assert.match(note.body,/scholar:highlight.*Different.*Check this/);
+    assert.equal(documentOptionsData.get('b').showComments,true);
+    assert.ok(sent.some(m=>m.type==='commentInserted'));
+    note.body='Different';
     note.body='# Results\n\n![Growth](test.png)\n\nText: ';
     await callbacks.message({type:'loadCitationTargets'});
     const picker=sent.findLast(m=>m.type==='citationTargets');
@@ -131,6 +141,15 @@ test('plugin rebuilds on edits, avoids stale note previews, and exports the sele
     assert.ok(sent.some(m=>m.type==='documentStyle' && m.noteId==='b' && m.value==='manuscript'));
     await callbacks.message({type:'setDocumentOptions', noteId:'b', value:{lineNumbers:'on',affiliations:'end',spacing:'double',sections:'on',paperSize:'a4'}});
     assert.equal(documentOptionsData.get('b').lineNumbers, 'on');
+    const unchangedBody=note.body;
+    panelVisible=false; // Avoid starting a PDF build with the deliberately minimal fake Pandoc.
+    await callbacks.message({type:'setDocumentOptions', noteId:'b', value:{lineNumbers:'on',affiliations:'end',spacing:'double',sections:'on',paperSize:'a4',showWordCount:true}});
+    assert.equal(documentOptionsData.get('b').showWordCount,true);
+    assert.equal(note.body,unchangedBody,'the checkbox does not modify note metadata');
+    await callbacks.message({type:'setDocumentOptions', noteId:'b', value:{lineNumbers:'on',affiliations:'end',spacing:'double',sections:'on',paperSize:'a4'}});
+    assert.equal(documentOptionsData.get('b').showWordCount,true,'other option updates preserve the count setting');
+    await callbacks.message({type:'setDocumentOptions', noteId:'b', value:{lineNumbers:'on',affiliations:'end',spacing:'double',sections:'on',paperSize:'a4',showWordCount:false}});
+    panelVisible=true;
     await callbacks.message({type:'setDocumentOptions', noteId:'a', value:{lineNumbers:'on'}});
     assert.equal(documentOptionsData.has('a'), false);
     await callbacks.message({type:'setDocumentOptions', noteId:'b', value:{lineNumbers:'invalid'}});

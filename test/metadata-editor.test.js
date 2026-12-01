@@ -77,6 +77,13 @@ test('edits keywords as YAML entries without disturbing unrelated metadata', () 
   assert.ok(complex.complex.includes('keywords'));
 });
 
+test('preserves legacy word-count YAML when editing other metadata', () => {
+  const body='---\ntitle: Paper\nscholar-show-word-count: true\n---\n\nText';
+  const state=inspectMetadata(body);
+  const changed=updateMetadata(body,{version:state.version,fields:{title:'New title'}});
+  assert.equal(markdownMetadata(changed)['scholar-show-word-count'],true);
+});
+
 test('supports author removal, unusual author notes, and CRLF notes', () => {
   const body='---\r\nauthor:\r\n  - name: Alice\r\n    extra: keep\r\n---\r\n\r\nText\r\n';
   const state=inspectMetadata(body);

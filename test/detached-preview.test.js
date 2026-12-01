@@ -40,6 +40,9 @@ test('detached preview opens a real window, updates, handles controls and restor
     assert.equal(detached.connected, true);
     assert.equal(await popup.locator('#status').textContent(), 'Preview up to date');
     assert.equal(await popup.locator('#document-style').isEnabled(), true);
+    await popup.getByRole('button',{name:'Return to Joplin'}).hover();
+    await popup.locator('#toolbar-tooltip').waitFor({state:'visible',timeout:3000});
+    assert.equal(await popup.locator('#toolbar-tooltip').textContent(),'Return to Joplin');
     await popup.getByRole('button',{name:'Rebuild preview'}).click();
     await popup.waitForTimeout(100);
     assert.ok(messages.some(message=>message.type==='refresh'));
@@ -62,8 +65,7 @@ test('detached preview opens a real window, updates, handles controls and restor
     assert.match(await popup.locator('#authors-status').textContent(), /Save your metadata changes/);
     await popup.getByRole('button',{name:'Save metadata'}).click();
     await popup.waitForFunction(()=>document.querySelector('#authors-status').textContent === 'Metadata saved in the note.');
-    await popup.getByRole('button',{name:'Return to Joplin'}).click();
-    await popup.waitForEvent('close');
+    await Promise.all([popup.waitForEvent('close'), popup.getByRole('button',{name:'Return to Joplin'}).click()]);
     for (let i=0; i<30 && !disconnected; i++) await new Promise(resolve=>setTimeout(resolve,50));
     assert.equal(disconnected, 1);
     assert.equal(detached.connected, false);

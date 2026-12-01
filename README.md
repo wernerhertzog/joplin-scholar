@@ -27,7 +27,7 @@ Click **Detach** and then **Open Scholar window** in your browser to move the li
 
 ## Try the example paper
 
-Select a notebook and click **Example paper** in the Scholar panel. Scholar creates and opens a new note in that notebook, with a real image attachment. The paper explains and demonstrates authors, an abstract, contents lists, figures and tables, math and equation references, footnotes, citations, bibliography styles, the preview, and export. Explore its Markdown beside the PDF preview, then edit your copy. Clicking the button again creates another independent copy; existing notes are never overwritten. The example is also available as [Markdown](examples/joplin-scholar-example.md), its [image](examples/example-workflow.png), and a [sample PDF](examples/joplin-scholar-example.pdf). When using the Markdown outside the button, import the image as a Joplin attachment and replace its relative image path with Joplin's attachment link.
+Select a notebook and click **Example paper** in the Scholar panel. Scholar creates and opens a new note in that notebook, with a real image attachment. The paper explains and demonstrates authors, an abstract, contents lists, figures and tables, math and equation references, footnotes, review comments, citations, bibliography styles, the preview, and export. Explore its Markdown beside the PDF preview, then edit your copy. Enable **Document options → Show comments in PDF margins** to see the example's highlighted passage and margin notes; this option is off by default. Clicking the button again creates another independent copy; existing notes are never overwritten. The example is also available as [Markdown](examples/joplin-scholar-example.md), its [image](examples/example-workflow.png), and a [sample PDF](examples/joplin-scholar-example.pdf) with review comments enabled. When using the Markdown outside the button, import the image as a Joplin attachment and replace its relative image path with Joplin's attachment link.
 
 The example includes inline reference records and an explicit empty `bibliography: []` in its YAML. Those records make the example self-contained, so Zotero is not required to preview it. If you add a citation that is not embedded, Scholar can retrieve the missing reference from Zotero or a configured bibliography file. A working Pandoc and LaTeX installation is still required for the PDF preview.
 
@@ -69,6 +69,28 @@ To customise a paper, add Pandoc YAML fields such as `documentclass`, `classopti
 
 Open **Document options** for the current note to choose continuous line numbers, affiliations below the authors or at the end, line spacing, section numbering, and A4 or US Letter paper. Each defaults to the selected document style. Changes apply to the preview, PDF, and LaTeX exports and are saved as Joplin user data with the note, not in plain Markdown exports. An explicit `linestretch`, `numbersections`, or `papersize` in YAML takes precedence over the corresponding option. Line numbering requires the `lineno` TeX package.
 
+### Review comments in the margins
+
+Use **Show comments in PDF margins** in Document options to include review notes next to the text in the preview, PDF, LaTeX and submission exports. It is off by default and saved per note. Turn it off before creating a clean submission. Comment text is part of the source and visible to anyone who can read it; it is not a private message or a threaded comment.
+
+To attach a comment to a passage, select plain text on a single source line in Joplin's **Markdown editor**, choose **Add comment** in the Scholar toolbar, enter the note and choose **Add comment**. Scholar keeps the text in the note, inserts standard HTML comments around it to identify the selection, and stores your note in another HTML comment. It enables margin comments for that paper, so the selected words are highlighted in the preview and the comment appears in the margin. Turn the option off to hide the highlight and notes in a clean PDF. Currently this action does not support rich-text mode, multiple lines, or selections containing Markdown formatting. Keep the markers around the text when editing it; the note is still visible in the Markdown source.
+
+The toolbar shows icons by default. In Joplin's **Settings → Joplin Scholar → Toolbar buttons**, choose **Text labels** to restore text buttons. Icons have labels on hover and for screen readers.
+
+Write a comment in either GitHub-compatible HTML syntax or an R Markdown knitr comment block:
+
+````markdown
+This claim needs a source. <!-- Find the original study. -->
+
+This sentence needs work. ```{comment} Finish this paragraph.```
+
+```{comment}
+Ask a coauthor to check this interpretation.
+```
+````
+
+Both kinds are hidden in the PDF and LaTeX when the option is off. The one-line triple-backtick form is a Joplin Scholar extension, not standard knitr syntax. No R installation is needed. Comment contents are treated as plain text, not as Markdown or executable code. Review mode requires the LaTeX `todonotes` package; highlighted passages also require `soul`. Install these through your TeX distribution if needed. Comments inside footnotes or tables appear just after the containing footnote or table. Margin notes have limited space, and very long or closely spaced comments may overlap or run outside the page. When using a custom template, it must include Pandoc's `header-includes` for the required packages to load. Examples inside code blocks remain code examples.
+
 Most publisher-specific classes and custom templates control their author layout. For these, leave affiliation placement at **Style default**; switch to a general style to place affiliations at the end. The ACM class also controls line spacing. Publisher templates can impose other layout requirements, so inspect the result and follow the journal's instructions.
 
 ## Document metadata and authors
@@ -76,6 +98,10 @@ Most publisher-specific classes and custom templates control their author layout
 Open **Document metadata** in the Scholar toolbar to edit the title, subtitle, date, keywords, authors and affiliations. Enter each keyword or phrase on its own line; saving writes a YAML list, and Scholar prints the keywords near the abstract using the selected style. The keyword list is also passed to Pandoc for PDF metadata; the ACM class may omit PDF keyword properties with some TeX distributions. If you already typed a separate keywords line in the note, remove it to avoid displaying both. A custom Pandoc template controls its own keyword placement and must explicitly render `keywords`.
 
 The title field shows the Joplin note title by default; if you change it and save, the new document title is written to YAML without renaming the note. Clearing the document title returns to the note-title default. Use **Full YAML** to edit other fields, including abstracts, bibliographies, inline references and custom metadata. Click **Save metadata** to write the changes into the YAML at the start of the note. Existing unrelated metadata and comments are preserved where possible; inspect the YAML after complex edits. The default note title remains linked to the note and is not copied into YAML unless you edit it.
+
+The panel displays an estimated word count. Click it for character counts with and without spaces and a description of the rules. Scholar counts prose, abstracts and footnotes, including included project notes; it excludes headings, captions, images, tables, citations, equations, code and reference sections titled References, Bibliography or Works Cited. Character counts include punctuation and use normalized spaces; they count Unicode characters as user-perceived graphemes. Manually typed citations or reference lists with different headings may be counted as prose. Count conventions vary by journal and can differ from Overleaf or word processors.
+
+Select **Show word count in document** in Document options to print the count near the title or abstract. Like the other document options, this choice is saved with the Joplin note rather than inserted in its YAML; a plain Markdown export does not include the choice. Notes with the earlier `scholar-show-word-count` YAML field retain that setting until changed in Document options. LaTeX exports contain the number calculated at export time and must be regenerated after external edits. Custom Pandoc templates cannot currently print the count; turn off the checkbox or use a built-in style. The panel count uses Pandoc and remains available if the PDF build fails.
 
 Add each author in order, with one affiliation per line. Shared affiliations receive the same number in the PDF. Use the arrows to change author order, select any corresponding authors, and enter their emails if desired. You can also specify author and affiliation URLs or author notes. The PDF and generated `.tex` use the selected document style's author commands. A custom Pandoc template must render the `author` variable, and journal-specific templates may require further adjustment.
 

@@ -257,6 +257,14 @@ test('the bundled paper renders with embedded references regardless of global bi
         assert.ok(text.includes(`assets/${id}.png`));
       } finally { await clean(tex); }
     }
+    let review;
+    try {
+      review = await compile(note, data, {...base,documentOptions:{showComments:true}}, 'tex');
+      const tex = review.output.toString().replace(/\s+/g, ' ');
+      assert.match(tex, /\\hl\{a passage that needs a source\}/);
+      assert.match(tex, /\\todo\[nolist\]\{Add a source here\.\}/);
+      assert.match(tex, /\\todo\[nolist\]\{Check this paragraph with a coauthor\.\}/);
+    } finally { await clean(review); }
     pdf = await compile(note, data, {...base,bibliographySource:'zotero'}, 'pdf');
     assert.equal(pdf.output.subarray(0,5).toString(), '%PDF-');
     const cp = require('node:child_process');
@@ -264,6 +272,7 @@ test('the bundled paper renders with embedded references regardless of global bi
       const text = cp.execFileSync('python3', ['-c', 'import sys,pypdf; print("\\n".join(p.extract_text() for p in pypdf.PdfReader(sys.argv[1]).pages))', path.join(pdf.dir, 'paper.pdf')], {encoding:'utf8'});
       assert.match(text, /Figure 1:/); assert.match(text, /Table 1:/);
       assert.match(text, /Equation\s*\(\s*1\)/); assert.doesNotMatch(text, /\?\?/);
+      assert.doesNotMatch(text, /Add a source here|Check this paragraph with a coauthor/);
     }
   } finally { await clean(pdf); }
 });

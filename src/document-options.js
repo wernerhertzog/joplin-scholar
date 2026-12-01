@@ -16,6 +16,12 @@ function normalizeDocumentOptions(input = {}) {
     if (!allowed.includes(value)) throw new Error(`Invalid document option: ${key}.`);
     result[key] = value;
   }
+  const showWordCount = input.showWordCount ?? null;
+  if (showWordCount !== null && typeof showWordCount !== 'boolean') throw new Error('Invalid document option: showWordCount.');
+  result.showWordCount = showWordCount;
+  const showComments = input.showComments ?? false;
+  if (typeof showComments !== 'boolean') throw new Error('Invalid document option: showComments.');
+  result.showComments = showComments;
   return result;
 }
 
