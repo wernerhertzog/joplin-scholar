@@ -71,7 +71,7 @@ test('edits keywords as YAML entries without disturbing unrelated metadata', () 
   assert.equal(markdownMetadata(changed).custom,'keep');
   assert.ok(changed.endsWith('\nPaper'));
   const next=inspectMetadata(changed);
-  assert.equal(markdownMetadata(updateMetadata(changed,{version:next.version,fields:{keywords:''}})).keywords,undefined);
+  assert.deepEqual(markdownMetadata(updateMetadata(changed,{version:next.version,fields:{keywords:''}})).keywords,[]);
   assert.throws(()=>updateMetadata(body,{version:state.version,yaml:'keywords: [changed]\ncustom: keep\n',yamlChanged:true,fields:{keywords:'other'}}),/changed in both places/);
   const complex=inspectMetadata('---\nkeywords: {foo: bar}\n---\nText');
   assert.ok(complex.complex.includes('keywords'));

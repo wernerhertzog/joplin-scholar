@@ -60,6 +60,13 @@ module.exports = {
   default: () => ({
     plugin: codeMirror => {
       if (codeMirror.cm6) {
+        codeMirror.registerCommand('scholar__applyLayout', (expected, expectedHead, change) => {
+          const view=codeMirror.editor;
+          if (!view || view.editable === false) return {ok:false,reason:'readonly'};
+          if (view.state.doc.toString() !== expected || view.state.selection.main.head !== expectedHead) return {ok:false,reason:'changed'};
+          if (!change || !Number.isInteger(change.from) || !Number.isInteger(change.to) || change.from < 0 || change.to < change.from || change.to > expected.length || typeof change.insert !== 'string') return {ok:false,reason:'invalid'};
+          view.dispatch({changes:change,selection:{anchor:change.from + change.insert.length}}); view.focus(); return {ok:true};
+        });
         codeMirror.registerCommand('scholar__commentSnapshot', () => {
           const view = codeMirror.editor;
           if (!view || view.editable === false) return {ok:false, reason:'readonly'};
@@ -100,6 +107,13 @@ module.exports = {
           return {ok:true};
         });
       } else {
+        codeMirror.defineExtension('scholar__applyLayout', function(expected, expectedHead, change) {
+          if (this.getOption('readOnly')) return {ok:false,reason:'readonly'};
+          if (this.getValue() !== expected || this.indexFromPos(this.getCursor('head')) !== expectedHead) return {ok:false,reason:'changed'};
+          if (!change || !Number.isInteger(change.from) || !Number.isInteger(change.to) || change.from < 0 || change.to < change.from || change.to > expected.length || typeof change.insert !== 'string') return {ok:false,reason:'invalid'};
+          this.replaceRange(change.insert,this.posFromIndex(change.from),this.posFromIndex(change.to),'+scholarLayout');
+          this.setCursor(this.posFromIndex(change.from + change.insert.length)); this.focus(); return {ok:true};
+        });
         codeMirror.defineExtension('scholar__commentSnapshot', function() {
           if (this.getOption('readOnly')) return {ok:false, reason:'readonly'};
           return {ok:true,text:this.getValue(),from:this.indexFromPos(this.getCursor('from')),to:this.indexFromPos(this.getCursor('to'))};

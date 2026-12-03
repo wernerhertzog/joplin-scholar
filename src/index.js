@@ -9,6 +9,8 @@ const { chooseCitation } = require('./zotero');
 const { targetList } = require('./citation-targets');
 const { writingWarning } = require('./writing-diagnostics');
 const { countPaper } = require('./paper-counts');
+const { fallbackKeywords, keywordSource, noteTags } = require('./note-keywords');
+const { landscapeEdit } = require('./layout-edit');
 const { openPdfSnapshot } = require('./open-pdf');
 const { createDetachedPreview } = require('./detached-preview');
 const fs = require('fs/promises');
@@ -44,6 +46,7 @@ joplin.plugins.register({ onStart: async function() {
       <span class="toolbar-separator" aria-hidden="true"></span>
       <button class="tool-toggle" type="button" title="Document options" aria-label="Document options" aria-expanded="false" aria-controls="document-options-panel"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16M8 3v6M16 9v6M10 15v6"/></svg><span class="tool-label">Document options</span></button>
       <button class="tool-toggle" type="button" title="Project" aria-label="Project" aria-expanded="false" aria-controls="project-panel"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 2h9v11H3z"/></svg><span class="tool-label">Project</span></button>
+      <button class="tool-toggle" type="button" title="Page layout" aria-label="Page layout" aria-expanded="false" aria-controls="layout-panel"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v7H5zM5 14h14v7H5zM3 12h18"/></svg><span class="tool-label">Page layout</span></button>
       <button class="tool-toggle" type="button" title="Document metadata" aria-label="Document metadata" aria-expanded="false" aria-controls="metadata-panel"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h10l4 4v14H5zM14 3v5h5M8 13h8M8 17h6"/></svg><span class="tool-label">Document metadata</span></button>
       <details class="cite-menu" id="cite-menu"><summary title="Cite" aria-label="Cite"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 7H5v6h5v-3c0 4-1 6-4 7M20 7h-5v6h5v-3c0 4-1 6-4 7"/></svg><span class="tool-label">Cite</span></summary><div class="cite-options" aria-label="Add a citation"><p class="hint">Place the cursor in the Markdown editor, then choose a source.</p><div class="citation-kinds"><button id="pick-citation" type="button">From Zotero</button><button data-citation-kind="sec" type="button" disabled>Section</button><button data-citation-kind="fig" type="button" disabled>Figure</button><button data-citation-kind="tab" type="button" disabled>Table</button></div><div id="citation-targets" class="citation-targets" hidden></div><button id="refresh-zotero" type="button">Refresh references</button><p id="citation-status" class="hint" role="status">Choose a source to insert a reference.</p><code id="citation-result" class="citation-result" hidden></code><button id="copy-citation-result" type="button" hidden>Copy citation</button></div></details>
       <button class="tool-toggle" type="button" title="Footnote" aria-label="Footnote" aria-expanded="false" aria-controls="footnote-panel"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17h16M5 21h7M7 4v9M5 6l2-2M16 6c0-2 3-2 3 0 0 1-3 3-3 4h3"/></svg><span class="tool-label">Footnote</span></button>
@@ -51,6 +54,7 @@ joplin.plugins.register({ onStart: async function() {
     </header>
     <p id="example-status" class="hint" role="status" aria-live="polite" hidden></p>
     <p id="writing-warning" class="hint" role="status" hidden></p>
+    <section class="paper-controls" id="layout-panel" aria-label="Page layout" hidden><div class="form-inner"><p class="hint">Use the Markdown editor. Place the cursor where a page should start, or inside a table to fit it on a landscape page.</p><div class="actions"><button id="insert-page-break" type="button">Insert page break</button><button id="landscape-table" type="button">Fit table on landscape page</button></div><p id="layout-status" class="hint" role="status">Landscape tables are scaled to fit; very large tables may become hard to read.</p></div></section>
     <section class="paper-controls" id="project-panel" aria-label="Paper project" hidden><div class="form-inner"><p class="hint">Copy a Joplin note link, then insert it at the desired position. Included notes stay separate and appear in this paper in order.</p><label for="project-note">Joplin note link or ID</label><input id="project-note" type="text" placeholder=":/note-id"><button id="project-insert" type="button">Insert note</button><p id="project-status" class="hint" role="status">Use the Markdown editor to insert a note.</p></div></section>
     <section class="paper-controls" id="document-options-panel" aria-label="Document options" hidden><div class="form-inner document-options">
       <label>Line numbers <select id="option-lineNumbers" disabled><option value="default">Style default</option><option value="on">Continuous</option><option value="off">Off</option></select></label>
@@ -77,6 +81,7 @@ joplin.plugins.register({ onStart: async function() {
   let detached = null;
   const send = message => { joplin.views.panels.postMessage(panel, message); detached?.send(message); };
   let generation = 0, timer = null, countTimer = null, counting = false, countRequested = false, lastCounts = null, compiling = false, requested = false, selectedId = null, lastPdf = null, webviewReady = false, authorLoadId = 0, authorView = null, choosingCitation = false, creatingExample = false, openingDetached = false, styleLoadId = 0, documentStyleLoadId = 0, documentOptionsLoadId = 0, citationLoadId = 0, citationView = null, commentView = null;
+  let tagState = null, pollingTags = false;
   async function sendToolbarStyle() { const value = (await joplin.settings.values(['toolbarStyle'])).toolbarStyle; send({type:'toolbarStyle',value:value === 'text' ? 'text' : 'icons'}); }
   async function options() { const o = await joplin.settings.values(['pandoc', 'engine', 'bibliographySource', 'bibliography', 'zoteroLibrary', 'csl', 'template', 'springerClass', 'delay']); for (const k of ['pandoc','engine','bibliographySource','bibliography','zoteroLibrary','csl','template','springerClass']) o[k] = String(o[k] || '').trim(); return o; }
   async function authorsFor(noteId) { if (await joplin.data.userDataGet(1, noteId, MIGRATED_KEY)) return []; return normalizeAuthors((await joplin.data.userDataGet(1, noteId, AUTHOR_KEY)) || []); }
@@ -128,9 +133,11 @@ joplin.plugins.register({ onStart: async function() {
       const note = await joplin.workspace.selectedNote();
       if (!note) { if (loadId === authorLoadId) { authorView = null; send({type:'metadata', noteId:null}); } return; }
       const legacy = await authorsFor(note.id);
-      const metadata = inspectMetadata(note.body, legacy, note.title);
+      const fallback = await fallbackKeywords(markdownMetadata(note.body), joplin.data, note.id);
+      const metadata = inspectMetadata(note.body, legacy, note.title, fallback);
       const signature = JSON.stringify([note.id, metadata]);
       if (loadId === authorLoadId && (await joplin.workspace.selectedNote())?.id === note.id && (force || signature !== authorView?.signature)) {
+        tagState = fallback.source === 'joplin' ? {id:note.id, signature:JSON.stringify(fallback.values)} : null;
         authorView = {noteId:note.id, signature};
         send({type:'metadata', noteId:note.id, metadata});
       }
@@ -174,6 +181,24 @@ joplin.plugins.register({ onStart: async function() {
     const next = async () => { requested = true; void drain(); };
     if (immediate) void next(); else void options().then(o => { if (scheduledVersion === generation) timer = setTimeout(next, Math.max(500, Math.min(30000, Number(o.delay) || 1800))); });
   }
+  // Joplin does not reliably send note-change events for tag association edits.
+  // Poll only while the preview is in use, and rebuild only when tags change.
+  const tagPoll = setInterval(async () => {
+    if (pollingTags || !webviewReady) return;
+    pollingTags = true;
+    try {
+      if (!detached?.connected && !await joplin.views.panels.visible(panel)) return;
+      const note = await joplin.workspace.selectedNote();
+      if (!note || keywordSource(markdownMetadata(note.body)) !== 'joplin') { tagState = null; return; }
+      const signature = JSON.stringify(await noteTags(joplin.data, note.id));
+      if ((await joplin.workspace.selectedNote())?.id !== note.id) return;
+      const changed = tagState?.id === note.id && tagState.signature !== signature;
+      tagState = {id:note.id, signature};
+      if (changed) { void loadAuthors(); schedule(true); }
+    } catch (_) { /* The next preview build reports any persistent tag lookup error. */ }
+    finally { pollingTags = false; }
+  }, 4000);
+  tagPoll?.unref?.();
   async function drainCount() {
     if (counting) return;
     counting = true;
@@ -381,6 +406,22 @@ joplin.plugins.register({ onStart: async function() {
         await insertCitation(snapshot, `\n\n{{include-note:${id}}}\n\n`);
         send({type:'projectInserted',message:`Added ${child.title || 'note'} to the paper.`}); schedule();
       } catch(error) { send({type:'projectError',message:error.message}); }
+    }
+    if (message.type === 'insertPageBreak' || message.type === 'landscapeTable') {
+      try {
+        const note=await joplin.workspace.selectedNote();
+        if (!note) throw new Error('Select a note first.');
+        const snapshot=await citationSnapshot();
+        if ((await joplin.workspace.selectedNote())?.id !== note.id) throw new Error('The selected note changed. Try again.');
+        if (message.type === 'insertPageBreak') await insertCitation(snapshot, '\n\n[pagebreak]\n\n');
+        else {
+          const change=landscapeEdit(snapshot.text,snapshot.head);
+          const result=await joplin.commands.execute('editor.execCommand',{name:'scholar__applyLayout',args:[snapshot.text,snapshot.head,change]});
+          if (!result?.ok) throw new Error(result?.reason === 'readonly' ? 'This note is read-only.' : 'The note or cursor changed. Try again.');
+        }
+        send({type:'layoutStatus',message:message.type === 'insertPageBreak' ? 'Page break added.' : 'Table marked for a landscape page.'});
+        schedule(true);
+      } catch (error) { send({type:'layoutStatus',message:error.message}); }
     }
     if (message.type === 'reloadMetadata') { await loadAuthors(true); }
     if (message.type === 'loadCitationTargets') { await loadCitationTargets(); }

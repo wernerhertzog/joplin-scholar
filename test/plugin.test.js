@@ -21,7 +21,8 @@ test('packages the manifest icons used by the Joplin plugin directory', async ()
 test('plugin rebuilds on edits, avoids stale note previews, and exports the selected note', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'scholar-plugin-'));
   const fake = path.join(root, 'pandoc');
-  await fs.writeFile(fake, '#!/bin/sh\nfor arg in "$@"; do if [ "$arg" = "--to=json" ]; then printf "{\\\"blocks\\\":[]}"; exit 0; fi; done\nsleep 1\nwhile [ "$1" != "-o" ]; do shift; done\nprintf "%%PDF-FAKE" > "$2"\n', { mode: 0o755 });
+  await fs.writeFile(path.join(root,'template'), '$if(title)$\n\\title{$title$}\n$endif$\n\\begin{document}\n$if(title)$\n\\maketitle\n$if(abstract)$\n\\begin{abstract}\n$abstract$\n\\end{abstract}\n$endif$\n$endif$\n');
+  await fs.writeFile(fake, '#!/bin/sh\nfor arg in "$@"; do if [ "$arg" = "--to=json" ]; then printf "{\\\"blocks\\\":[]}"; exit 0; fi; if [ "$arg" = "--print-default-template=latex" ]; then cat "${0%/*}/template"; exit 0; fi; done\nsleep 1\nwhile [ "$1" != "-o" ]; do shift; done\nprintf "%%PDF-FAKE" > "$2"\n', { mode: 0o755 });
   const oldPath = process.env.PATH, oldRecord = process.env.SCHOLAR_TEST_OPEN_RECORD;
   const recordFile = path.join(root, 'opened-file');
   if (process.platform !== 'win32') {
@@ -32,6 +33,7 @@ test('plugin rebuilds on edits, avoids stale note previews, and exports the sele
   }
   let openedSnapshot;
   let callbacks = {}, sent = [], note = { id: 'a', title: 'First', body: 'Text' }, start, clipboard = '', panelHtml = '', panelVisible = true, commentSelection = null;
+  let noteTags = [];
   const commands = {}, toolbarButtons = [], cssFiles = [];
   const authorData = new Map(), migratedData = new Map(), styleData = new Map(), documentStyleData = new Map(), documentOptionsData = new Map();
   const storeFor = key => key.endsWith('authors-migrated') ? migratedData : key.endsWith('citation-style') ? styleData : key.endsWith('document-style') ? documentStyleData : key.endsWith('document-options') ? documentOptionsData : authorData;
@@ -45,9 +47,10 @@ test('plugin rebuilds on edits, avoids stale note previews, and exports the sele
       if(opts.name==='scholar__commentSnapshot') return commentSelection ? {ok:true,text:note.body,...commentSelection} : {ok:false,reason:'readonly'};
       if(opts.name==='scholar__insertComment') {const [expected,from,to,comment]=opts.args;if(note.body!==expected)return {ok:false,reason:'changed'};note.body=note.body.slice(0,from)+'<!-- scholar:highlight -->'+note.body.slice(from,to)+'<!-- scholar:end-highlight --><!-- '+comment+' -->'+note.body.slice(to);return {ok:true};}
       if(opts.name==='scholar__citationSnapshot') return {ok:true,text:note.body,head:note.body.length};
+      if(opts.name==='scholar__applyLayout') {const [expected,head,change]=opts.args;if(note.body!==expected || head!==note.body.length)return {ok:false,reason:'changed'};note.body=note.body.slice(0,change.from)+change.insert+note.body.slice(change.to);return {ok:true};}
       if(opts.name==='scholar__insertCitation') {const [expected,head,reference,change]=opts.args;if(note.body!==expected || note.body.length!==head)return {ok:false,reason:'changed'};const edits=[{from:head,to:head,insert:reference},...(change?[change]:[])].sort((a,b)=>b.from-a.from);for(const edit of edits)note.body=note.body.slice(0,edit.from)+edit.insert+note.body.slice(edit.to);return {ok:true};}
       const [expected,oldHead,newHead]=opts.args;if(note.body!==expected)return {ok:false,reason:'changed'};note.body=newHead+note.body.slice(oldHead.length);return {ok:true};
-    }}}, data:{ get:async([,id])=>({id,title:'Chapter',body:'# Chapter'}), userDataGet:async(_t,id,key)=>storeFor(key).get(id), userDataSet:async(_t,id,key,value)=>storeFor(key).set(id,value) }, clipboard:{writeText:async value=>{clipboard=value;}},
+    }}}, data:{ get:async([,id,relation])=>relation === 'tags' ? {items:noteTags.map(title=>({title})),has_more:false} : ({id,title:'Chapter',body:'# Chapter'}), userDataGet:async(_t,id,key)=>storeFor(key).get(id), userDataSet:async(_t,id,key,value)=>storeFor(key).set(id,value) }, clipboard:{writeText:async value=>{clipboard=value;}},
     workspace:{ selectedNote:async()=>({...note}), onNoteChange:async fn=>{callbacks.change=fn;}, onNoteSelectionChange:async fn=>{callbacks.selection=fn;} },
   };
   try {
@@ -93,6 +96,12 @@ test('plugin rebuilds on edits, avoids stale note previews, and exports the sele
     assert.match(note.body,/# Results \{#sec:section-1\}/);
     assert.match(note.body,/Section \\@ref\(sec:section-1\)/);
     assert.equal(documentOptionsData.get('b').sections,'on');
+    note.body='| A | B |\n|---|---|\n| one | two |\n\nTable: A caption.';
+    await callbacks.message({type:'landscapeTable'});
+    assert.match(note.body,/::: \{\.landscape-table\}[\s\S]*Table: A caption\.[\s\S]*:::/);
+    assert.ok(sent.some(message=>message.type==='layoutStatus' && /landscape/.test(message.message)));
+    await callbacks.message({type:'insertPageBreak'});
+    assert.match(note.body,/\[pagebreak\]/);
     note.body='Different';
     await callbacks.message({type:'insertProjectNote',value:'[Chapter](:/0123456789abcdef0123456789abcdef)'});
     assert.match(note.body,/\{\{include-note:0123456789abcdef0123456789abcdef\}\}/);
@@ -185,6 +194,13 @@ test('plugin rebuilds on edits, avoids stale note previews, and exports the sele
     assert.match(note.body,/# Existing note\n\nKeep this text/);
     assert.equal(migratedData.get('legacy'),true);
     assert.equal(authorData.get('legacy')[0].name,'Old Author', 'the legacy backup remains intact');
+    const bodyBeforeTags=note.body, previewsBeforeTags=sent.filter(message=>message.type==='pdf').length;
+    noteTags=['field research'];
+    for (let i=0;i<90 && !sent.some(message=>message.type==='metadata' && message.noteId==='legacy' && message.metadata.fields.keywords==='field research');i++) await delay(100);
+    assert.ok(sent.some(message=>message.type==='metadata' && message.noteId==='legacy' && message.metadata.fields.keywords==='field research'), 'tag changes update the metadata editor');
+    for (let i=0;i<60 && sent.filter(message=>message.type==='pdf').length===previewsBeforeTags;i++) await delay(100);
+    assert.ok(sent.filter(message=>message.type==='pdf').length>previewsBeforeTags,'tag changes rebuild the PDF preview');
+    assert.equal(note.body,bodyBeforeTags,'using Joplin tags does not edit the note');
     panelVisible=false;
     await delay(1200);
   } finally {

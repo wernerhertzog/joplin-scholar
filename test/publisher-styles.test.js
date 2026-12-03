@@ -42,9 +42,19 @@ test('publisher templates retain the example paper and export self-contained LaT
       assert.match(tex.output.toString(), new RegExp(`\\\\documentclass\\[[\\s\\S]*?\\]\\{${cls}\\}`));
       assert.match(tex.output.toString(), /\\includegraphics/);
       const doc = await pdfjs.getDocument({data:new Uint8Array(pdf.output),disableFontFace:true}).promise;
-      let text = '';
-      for (let page = 1; page <= doc.numPages; page++) text += (await (await doc.getPage(page)).getTextContent()).items.map(item=>item.str).join(' ')+'\n';
+      let text = '', tablePage = null, authorPage = null;
+      for (let page = 1; page <= doc.numPages; page++) {
+        const rendered=await doc.getPage(page);
+        const pageText=(await rendered.getTextContent()).items.map(item=>item.str).join(' ');
+        if (pageText.includes('A16')) tablePage=rendered.rotate;
+        if (pageText.includes('alice@example.org')) authorPage=rendered.rotate;
+        text += pageText+'\n';
+      }
       await doc.destroy();
+      if (id === 'revtex' && /xelatex/i.test(engine)) {
+        assert.equal(tablePage,90,'REVTeX landscape table must be displayed in landscape');
+        assert.equal(authorPage,0,'REVTeX must leave the authors page upright');
+      }
       for (const expected of ['A sample subtitle','Alice Example','Benjamin Sample','Example University','Centre for Open Scholarship','alice@example.org','ben@example.org','Joplin Scholar brings','A compact writing workflow','A practical workflow','References','sentinelalpha','sentinelbeta','Word count:']) {
         assert.ok(text.includes(expected), `${id} PDF is missing ${expected}`);
       }

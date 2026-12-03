@@ -84,7 +84,7 @@ function ieeeTables(document) {
   };
   const blocks = [];
   for (const block of document.blocks || []) {
-    if (block.t === 'Table') {
+    if (block.t === 'Table' || (block.t === 'Div' && block.c?.[0]?.[1]?.includes('landscape-table'))) {
       blocks.push({t:'RawBlock', c:['latex','\\onecolumn']}, block, {t:'RawBlock', c:['latex','\\twocolumn']});
     } else {
       if (containsTable(block)) throw new Error('IEEE tables must be outside lists, quotes, and other nested blocks.');

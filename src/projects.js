@@ -22,9 +22,13 @@ async function resolveProject(note, data) {
       if (f) { if (!fence) fence={char:f[1][0],length:f[1].length}; else if (f[1][0]===fence.char && f[1].length>=fence.length && !f[2].trim()) fence=null; out.push(line); continue; }
       const m=!fence && /^ {0,3}\{\{include-note:\s*(?::\/)?([a-f0-9]{32})\s*\}\}\s*$/i.exec(line);
       if (!m) { out.push(line); continue; }
-      if (!data || typeof data.get !== 'function') throw new Error('Cannot load an included note. Open the project in Joplin.');
+      if (!data) throw new Error('Cannot load an included note. Open the project in Joplin.');
       let child;
-      try { child=await data.get(['notes',m[1].toLowerCase()],{fields:['id','title','body']}); }
+      try {
+        const get=data.get;
+        if (typeof get !== 'function') throw new Error('Joplin data API unavailable.');
+        child=await Reflect.apply(get,data,[['notes',m[1].toLowerCase()],{fields:['id','title','body']}]);
+      }
       catch (_) { throw new Error(`Could not load included note ${m[1]}. Check that it exists and has synced to this device.`); }
       if (!child?.id) throw new Error(`Could not find included note ${m[1]}.`);
       out.push('',await expand(child,[...chain,current.id],false),'');

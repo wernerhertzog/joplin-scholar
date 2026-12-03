@@ -34,7 +34,7 @@ function serialize(doc, parts) {
   const close = parts.closing || `---${parts.newline}`;
   return open + yaml + close + parts.tail;
 }
-function inspectMetadata(body, legacyAuthors = [], noteTitle = '') {
+function inspectMetadata(body, legacyAuthors = [], noteTitle = '', fallback = null) {
   const parts = splitFrontMatter(body), doc = parseYaml(parts.yaml);
   const metadata = doc.toJS({maxAliasCount:100}) || {};
   let existing, authorsError = '';
@@ -54,9 +54,10 @@ function inspectMetadata(body, legacyAuthors = [], noteTitle = '') {
   else if (Array.isArray(keywords) && keywords.every(item => typeof item === 'string')) fields.keywords = keywords.join('\n');
   else { fields.keywords = ''; complex.push('keywords'); }
   if (YAML.isAlias(doc.get('keywords', true)) && !complex.includes('keywords')) { fields.keywords = ''; complex.push('keywords'); }
+  if (!doc.has('keywords') && fallback) fields.keywords = fallback.values.join('\n');
   const titleFromNote = !metadata.title && !complex.includes('title');
   if (titleFromNote) fields.title = String(noteTitle || '');
-  return {yaml:parts.yaml, version:headVersion(parts.head), fields, titleFromNote, complex, authors, legacy, authorsError};
+  return {yaml:parts.yaml, version:headVersion(parts.head), fields, titleFromNote, keywordSource:doc.has('keywords') ? 'keywords' : fallback?.source || 'joplin', complex, authors, legacy, authorsError};
 }
 function authorsToNode(doc, authors, oldNode, oldAuthors) {
   const oldItems = !oldNode ? [] : YAML.isSeq(oldNode) ? oldNode.items : [oldNode];
@@ -109,7 +110,7 @@ function updateMetadata(body, {version, yaml, yamlChanged = false, fields = {}, 
       const current = doc.toJS({maxAliasCount:100}).keywords;
       if (YAML.isAlias(existing) || (current != null && typeof current !== 'string' && !(Array.isArray(current) && current.every(item => typeof item === 'string')))) throw new Error('Edit the keywords field in Full YAML.');
       const keywords = value.split(/\r?\n/).map(item => item.trim()).filter(Boolean);
-      if (keywords.length) doc.set(key, keywords); else doc.delete(key);
+      doc.set(key, keywords);
       continue;
     }
     if (!SIMPLE_FIELDS.includes(key) || typeof value !== 'string') throw new Error(`Invalid metadata field: ${key}.`);

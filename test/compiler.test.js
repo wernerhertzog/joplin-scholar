@@ -252,6 +252,7 @@ test('the bundled paper renders with embedded references regardless of global bi
         tex = await compile(note, data, {...base,...opts,citationStyle:'ieee'}, 'tex');
         const text = tex.output.toString();
         for (const token of ['\\tableofcontents','\\listoffigures','\\listoftables','\\eqref{eq:mean}','\\label{eq:mean}','\\ref{fig:workflow}','\\label{fig:workflow}','\\ref{tab:workflow}','\\label{tab:workflow}','\\ref{sec:writing}','\\label{sec:writing}','\\caption{A compact writing workflow','\\caption{A practical workflow','\\begin{CSLReferences}']) assert.ok(text.includes(token), `Missing ${token}`);
+        for (const token of ['\\begin{landscape}','\\end{landscape}','\\label{tab:landscape}','\\ref{tab:landscape}','\\clearpage']) assert.ok(text.includes(token), `Missing example feature ${token}`);
         assert.match(text, /\[1\]/);
         assert.doesNotMatch(text, /\[@(?:pandoc|joplin|zotero)\]/);
         assert.ok(text.includes(`assets/${id}.png`));

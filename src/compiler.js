@@ -17,6 +17,9 @@ const { MAX_LIST_DEPTH, mayContainLists, maximumListDepth, deepListPreamble } = 
 const { resolveProject } = require('./projects');
 const { countPaper } = require('./paper-counts');
 const { prepareCommentBlocks, transformReviewComments } = require('./review-comments');
+const { mayHaveBibliographyHeading, placeBibliography } = require('./bibliography-placement');
+const { fallbackKeywords } = require('./note-keywords');
+const landscape = require('./landscape-table');
 const {zipSync, strToU8} = require('fflate');
 const MARKDOWN_FORMAT = 'markdown+tex_math_single_backslash';
 
@@ -139,6 +142,7 @@ function expandTocMarkers(markdown) {
     if (/^ {0,3}(?:\[toc\]|\[\[toc\]\]|\[\[_toc_\]\]|\$\{toc\})[ \t\r]*$/i.test(unescaped)) return '\n\\tableofcontents\n';
     if (/^ {0,3}\[lof\][ \t\r]*$/i.test(unescaped)) return '\n\\listoffigures\n';
     if (/^ {0,3}\[lot\][ \t\r]*$/i.test(unescaped)) return '\n\\listoftables\n';
+    if (/^ {0,3}\[pagebreak\][ \t\r]*$/i.test(unescaped)) return '\n\\clearpage\n';
     return line;
   }).join('\n');
 }
@@ -176,7 +180,8 @@ async function compile(note, data, options, format) {
     const showWordCount = documentOptions.showWordCount ?? (metadata?.['scholar-show-word-count'] === true);
     if (showWordCount && options.template) throw new Error('Printing the word count is not supported with a custom LaTeX template. Disable it in Document options or use a built-in style.');
     const wordCount = showWordCount ? (await countPaper(note, data, options)).words : null;
-    const keywordValue = metadata?.keywords;
+    const fallback = await fallbackKeywords(metadata, data, note.id);
+    const keywordValue = fallback.source === 'keywords' ? metadata.keywords : fallback.values;
     const hasKeywords = typeof keywordValue === 'string' ? !!keywordValue.trim() : Array.isArray(keywordValue) && keywordValue.some(value => typeof value === 'string' && value.trim());
     const style = documentStyles[documentStyleId(options.documentStyle) || 'default'];
     const classMatches = !metadata?.documentclass || metadata.documentclass === style.metadata.documentclass;
@@ -197,12 +202,18 @@ async function compile(note, data, options, format) {
     const equations = hasBookdownEquations(note.body);
     const crossReferences = hasCrossReferences(note.body);
     const layout = layoutDefaults(options.documentStyle, metadata);
+    if (fallback.source !== 'keywords' && fallback.values.length) layout.keywords = fallback.values;
     if (documentOptions.spacing !== 'default') layout.linestretch = {single:1, onehalf:1.5, double:2}[documentOptions.spacing];
     if (documentOptions.sections !== 'default') layout.numbersections = documentOptions.sections === 'on';
     if (documentOptions.paperSize !== 'default') layout.papersize = documentOptions.paperSize;
     let parsed = null, document = null;
     const hasReviewComments = /<!--|(?:`{3,}|~{3,})\s*\{comment(?:\s*[,}])/i.test(note.body || '');
-    if (adapter || equations || crossReferences || hasReviewComments || mayContainLists(note.body) || ((hasKeywords || showWordCount) && !options.template)) parsed = await readPandocDocument(dir, options);
+    const mayPlaceBibliography = mayHaveBibliographyHeading(note.body);
+    const mayHaveLandscapeTables = /\{[^\n{}]*\.landscape-table(?:\s|\})/i.test(note.body || '');
+    if (adapter || equations || crossReferences || hasReviewComments || mayPlaceBibliography || mayHaveLandscapeTables || mayContainLists(note.body) || ((hasKeywords || showWordCount) && !options.template)) parsed = await readPandocDocument(dir, options);
+    const containsLandscape = node => Array.isArray(node) ? node.some(containsLandscape) : !!node && typeof node === 'object' && ((node.t === 'Div' && node.c?.[0]?.[1]?.includes('landscape-table')) || Object.values(node).some(containsLandscape));
+    const hasLandscapeTables = !!(mayHaveLandscapeTables && parsed && containsLandscape(parsed.blocks));
+    const bibliographyMayNeedPlacement = !!(parsed && mayPlaceBibliography && metadata?.['suppress-bibliography'] !== true && citationKeys(parsed).length);
     const depth = parsed ? maximumListDepth(parsed.blocks || []) : 0;
     if (depth > MAX_LIST_DEPTH) throw new Error(`This note has ${depth} nested list or quote levels. Joplin Scholar supports up to ${MAX_LIST_DEPTH} levels.`);
     const compat = '\\usepackage{graphicx}\n\\makeatletter\n\\@ifundefined{KV@Gin@alt}{\\define@key{Gin}{alt}{}}{}\n\\makeatother\n';
@@ -211,11 +222,13 @@ async function compile(note, data, options, format) {
     const bookPreamble = classMatches && style.preamble === 'classicthesis' ? '\\providecolor{Maroon}{cmyk}{0,0.87,0.68,0.32}\n\\providecolor{RoyalBlue}{cmyk}{1,0.5,0,0}\n\\ifPDFTeX\\else\n\\let\\scholarSetMonoFont\\setmonofont\n\\renewcommand{\\setmonofont}[2][]{}\n\\fi\n\\usepackage[palatino=false,beramono=false]{classicthesis}\n\\ifPDFTeX\\else\\let\\setmonofont\\scholarSetMonoFont\\fi\n' : '';
     const lineNumbers = documentOptions.lineNumbers === 'on' ? '\\usepackage{lineno}\n\\AtBeginDocument{\\linenumbers}\n' : documentOptions.lineNumbers === 'off' ? '\\makeatletter\n\\AtBeginDocument{\\@ifundefined{nolinenumbers}{}{\\nolinenumbers}}\n\\makeatother\n' : '';
     const commentsPreamble = documentOptions.showComments && hasReviewComments ? '\\setlength{\\marginparwidth}{2cm}\n\\usepackage[textsize=small]{todonotes}\n' + ((note.body || '').includes('<!-- scholar:highlight -->') ? '\\usepackage{soul}\n\\sethlcolor{yellow}\n' : '') : '';
-    await fs.writeFile(path.join(dir, 'scholar-compat.tex'), compat + bookPreamble + bookAbstract + lineNumbers + commentsPreamble + (depth > 4 ? deepListPreamble() : ''));
-    if (equations || crossReferences || hasReviewComments || adapter || ((hasKeywords || showWordCount) && !options.template)) {
+    const landscapePreamble = adapter === 'revtex' ? landscape.preamble.replace('\\usepackage{pdflscape}\n', '') : landscape.preamble;
+    await fs.writeFile(path.join(dir, 'scholar-compat.tex'), compat + bookPreamble + bookAbstract + lineNumbers + commentsPreamble + (hasLandscapeTables ? landscapePreamble : '') + (depth > 4 ? deepListPreamble() : ''));
+    if (equations || crossReferences || hasReviewComments || bibliographyMayNeedPlacement || adapter || ((hasKeywords || showWordCount) && !options.template)) {
       document = equations ? transformEquations(parsed) : parsed;
       if (hasReviewComments) transformReviewComments(document, documentOptions.showComments);
       if (crossReferences) transformCrossReferences(document, {sectionsNumbered:metadata?.numbersections ?? layout.numbersections ?? false, sectionDepth:metadata?.secnumdepth ?? layout.secnumdepth ?? 5, chapterStyle:!!style.chapterStyle && classMatches});
+      if (bibliographyMayNeedPlacement) placeBibliography(document);
       if (adapter || ((hasKeywords || showWordCount) && !options.template && !document.meta?.abstract)) extractAbstract(document);
       if (adapter === 'revtex' && hasKeywords) {
         const configured = metadata?.classoption;
@@ -295,6 +308,10 @@ async function compile(note, data, options, format) {
       } else if (selected) args.push(`--csl=${selected}`);
     }
     if (options.template) args.push(`--template=${options.template}`);
+    if (hasLandscapeTables) {
+      await fs.writeFile(path.join(dir, 'scholar-landscape.lua'), adapter === 'revtex' ? landscape.filter.replace('local scholar_revtex = false', 'local scholar_revtex = true') : landscape.filter, 'utf8');
+      args.push('--lua-filter=scholar-landscape.lua');
+    }
     if (format === 'pdf') args.push(`--pdf-engine=${options.engine || 'xelatex'}`);
     args.push('-o', `paper.${format === 'pdf' ? 'pdf' : 'tex'}`);
     try {

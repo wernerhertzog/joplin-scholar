@@ -27,7 +27,7 @@ Click **Detach** and then **Open Scholar window** in your browser to move the li
 
 ## Try the example paper
 
-Select a notebook and click **Example paper** in the Scholar panel. Scholar creates and opens a new note in that notebook, with a real image attachment. The paper explains and demonstrates authors, an abstract, contents lists, figures and tables, math and equation references, footnotes, review comments, citations, bibliography styles, the preview, and export. Explore its Markdown beside the PDF preview, then edit your copy. Enable **Document options → Show comments in PDF margins** to see the example's highlighted passage and margin notes; this option is off by default. Clicking the button again creates another independent copy; existing notes are never overwritten. The example is also available as [Markdown](examples/joplin-scholar-example.md), its [image](examples/example-workflow.png), and a [sample PDF](examples/joplin-scholar-example.pdf) with review comments enabled. When using the Markdown outside the button, import the image as a Joplin attachment and replace its relative image path with Joplin's attachment link.
+Select a notebook and click **Example paper** in the Scholar panel. Scholar creates and opens a new note in that notebook, with a real image attachment. The paper explains and demonstrates authors, an abstract, contents lists, figures and tables, landscape tables and page breaks, math and equation references, footnotes, review comments, citations, bibliography styles, the preview, and export. Explore its Markdown beside the PDF preview, then edit your copy. Enable **Document options → Show comments in PDF margins** to see the example's highlighted passage and margin notes; this option is off by default. Clicking the button again creates another independent copy; existing notes are never overwritten. The example is also available as [Markdown](examples/joplin-scholar-example.md), its [image](examples/example-workflow.png), and a [sample PDF](examples/joplin-scholar-example.pdf) with review comments enabled. When using the Markdown outside the button, import the image as a Joplin attachment and replace its relative image path with Joplin's attachment link.
 
 The example includes inline reference records and an explicit empty `bibliography: []` in its YAML. Those records make the example self-contained, so Zotero is not required to preview it. If you add a citation that is not embedded, Scholar can retrieve the missing reference from Zotero or a configured bibliography file. A working Pandoc and LaTeX installation is still required for the PDF preview.
 
@@ -95,7 +95,9 @@ Most publisher-specific classes and custom templates control their author layout
 
 ## Document metadata and authors
 
-Open **Document metadata** in the Scholar toolbar to edit the title, subtitle, date, keywords, authors and affiliations. Enter each keyword or phrase on its own line; saving writes a YAML list, and Scholar prints the keywords near the abstract using the selected style. The keyword list is also passed to Pandoc for PDF metadata; the ACM class may omit PDF keyword properties with some TeX distributions. If you already typed a separate keywords line in the note, remove it to avoid displaying both. A custom Pandoc template controls its own keyword placement and must explicitly render `keywords`.
+Open **Document metadata** in the Scholar toolbar to edit the title, subtitle, date, keywords, authors and affiliations. Enter each keyword or phrase on its own line; saving writes a YAML list, and Scholar prints the keywords near the abstract using the selected style. When the YAML has no `keywords` or `tags` field, the paper uses the selected Joplin note's tags as its keywords by default. The metadata editor shows which source it is using. Changing the keywords in the editor saves them as `keywords` in the note's YAML and overrides the note tags; clearing the field saves `keywords: []` to show none. Remove the YAML field to use the note tags again. YAML `tags` also provide a fallback when `keywords` is absent, and an explicit `keywords` field always takes precedence. For multi-note papers, only the main note's tags are used. Note tags themselves are not changed or copied into the YAML automatically.
+
+The keyword list is also passed to Pandoc for PDF metadata; the ACM class may omit PDF keyword properties with some TeX distributions. If you already typed a separate keywords line in the note, remove it to avoid displaying both. A custom Pandoc template controls its own keyword placement and must explicitly render `keywords`.
 
 The title field shows the Joplin note title by default; if you change it and save, the new document title is written to YAML without renaming the note. Clearing the document title returns to the note-title default. Use **Full YAML** to edit other fields, including abstracts, bibliographies, inline references and custom metadata. Click **Save metadata** to write the changes into the YAML at the start of the note. Existing unrelated metadata and comments are preserved where possible; inspect the YAML after complex edits. The default note title remains linked to the note and is not copied into YAML unless you edit it.
 
@@ -129,7 +131,7 @@ Both `author` and `authors` are accepted. A single author can be a string, or au
 
 Authors previously saved by older versions are shown in the panel. Saving metadata copies them into the note's YAML; until then, existing saved authors remain available to previews and exports. Save metadata while the note is open in Joplin's Markdown editor: Scholar checks the live editor before changing its front matter so unsaved writing is not overwritten. If the note is still being saved, wait and try again. If metadata changes elsewhere while you have a panel draft, copy the draft and use **Reload metadata** before saving. Edits to the same field in both the guided fields and Full YAML must be saved one at a time. Switching to the rich-text editor may alter YAML.
 
-Joplin's own note properties, including its internal author, note timestamps, tags, and source URL, are separate from Scholar's paper metadata. Scholar does not automatically synchronize them with YAML. Joplin's [Markdown with Front Matter importer/exporter](https://joplinapp.org/help/dev/spec/interop_with_frontmatter/) uses some of the same field names for note properties, and its importer ignores unsupported fields. Do not assume a round trip through that format will preserve all Scholar metadata; keep a copy of your original note and check the imported result.
+Joplin's own note properties, including its internal author, note timestamps, tags, and source URL, are separate from Scholar's paper metadata. Aside from using note tags as the default paper keywords described above, Scholar does not automatically synchronize them with YAML. Joplin's [Markdown with Front Matter importer/exporter](https://joplinapp.org/help/dev/spec/interop_with_frontmatter/) uses some of the same field names for note properties, and its importer ignores unsupported fields. Do not assume a round trip through that format will preserve all Scholar metadata; keep a copy of your original note and check the imported result.
 
 ## Footnotes
 
@@ -215,6 +217,38 @@ Table: Observed values
 
 Put `[lof]` and `[lot]` on their own lines where you want the list of figures and list of tables. These lists include captioned figures and tables, and are separate from `[toc]`. Scholar renders them in the preview and PDF; an exported `.tex` file may require multiple LaTeX runs to populate them. Keep Pandoc syntax in the Markdown editor: Joplin's rich-text editor may change captions, list markers, and table formatting.
 
+### Page breaks and landscape tables
+
+In the Markdown editor, place the cursor where a new page should start and choose **Page layout → Insert page break**. Scholar inserts `[pagebreak]` on its own line; it begins a new PDF page after placing any pending figures. You can also type the marker yourself. Markers in code blocks remain literal.
+
+For a wide table, place the cursor in the table or its `Table:` caption and choose **Page layout → Fit table on landscape page**. Scholar wraps that table in a `landscape-table` block. It starts a landscape page, fits the caption and table together, and returns to portrait afterward. Scholar also recognizes an adjacent manually numbered caption such as `Table 2. ...`, including captions outside blocks created by earlier versions; it keeps the original numbering without changing the note. Captions, cross-references, citations, and footnotes continue to work. For very large tables the text may be too small to read; consider splitting the table or allowing it to span pages without the landscape block. To undo the layout, remove the two surrounding marker lines. Keep one table and its caption inside each block:
+
+```markdown
+::: {.landscape-table}
+
+| Method | Region | Result |
+|:-------|:-------|:-------|
+| Survey | Europe | Complete |
+
+Table: Study methods. {#tab:methods}
+
+:::
+```
+
+Landscape pages require the LaTeX `pdflscape`, `adjustbox`, `booktabs`, `array`, `calc`, and (when a caption command is not already defined) `capt-of` packages. A custom LaTeX template must include Pandoc's `header-includes`. The exported `.tex` contains the required packages and formatted table. The block is a Scholar-specific convention and may render differently outside Scholar.
+
+REVTeX uses its own rotated table float instead of `pdflscape`. With XeLaTeX, the PDF viewer displays that table's page in landscape; other PDF engines may display the table sideways on a portrait page. REVTeX can move the table according to its float-placement rules.
+
+Pandoc normally sizes short pipe tables to their contents. For wide pipe tables, its reader uses the relative lengths of the separator row's dashes as column widths. To set approximate proportions yourself, make that row longer than 72 characters and use a different number of dashes in each column, for example:
+
+```markdown
+| Term | Description |
+|:-----------------------|:-------------------------------------------------------|
+| One  | A longer description |
+```
+
+The separator above requests approximately 30% and 70% widths. This is a Pandoc extension to Markdown, not a Joplin table-width control. Table formatting tools may rewrite the separator, and the rich-text editor may discard special Markdown; check the preview after editing.
+
 ### Automatic references to figures, tables and sections
 
 To insert a reference without typing the syntax, place the cursor in Joplin's Markdown editor, click **Cite**, choose **Section**, **Figure**, or **Table**, and select an item from the list. Items are listed in their order in the note. Scholar adds a stable label when needed and inserts the reference at the cursor in one undoable change. Unavailable categories are disabled. If a section needs numbering, Scholar enables it in Document options; an explicit `numbersections: false` in YAML must be changed first. Unnumbered headings cannot be referenced by number. If an image or table has no caption, Scholar adds a placeholder caption: edit it to describe the item.
@@ -268,6 +302,8 @@ csl: apa
 Built-in identifiers include `apa`, `mla`, `chicago-author-date`, `chicago-notes-bibliography`, `harvard`, `ieee`, `vancouver`, `ama`, and `acs`. Scholar's short names are a convenience specific to the plugin; for portability to R Markdown, provide a CSL file and a path that exists in the R Markdown project. The dropdown is disabled while a note's YAML contains `csl`; edit or remove that field to change it there. The bundled styles are from [Citation Style Language](https://github.com/citation-style-language/styles), under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/); authors and style metadata are included in each style.
 
 Alternatively, provide a local `.bib` or CSL JSON bibliography under **Settings → Joplin Scholar**, or an absolute bibliography path in the note's YAML metadata. A bibliography file can be used without Zotero running; the file must contain the items you cite. Use Pandoc citation syntax such as `[@smith2023]`. The plugin also accepts a Pandoc-compatible LaTeX template. Scholar settings apply to all notes; a frontmatter title, if present, overrides the Joplin note title.
+
+The generated bibliography appears under the first heading named `References`, `Bibliography`, or `Works Cited`, even when later sections contain citations. Without one of these headings, it appears at the end. To choose another location explicitly, use a Pandoc bibliography placeholder, `::: {#refs}` followed by `:::` on a separate line; this takes precedence over the heading. Scholar makes these placement choices during export and does not change your note.
 
 ## Limitations
 

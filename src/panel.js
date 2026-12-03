@@ -93,7 +93,9 @@ document.addEventListener('keydown', event => {
 document.querySelector('#refresh').addEventListener('click', () => send({ type: 'refresh' }));
 const exampleButton = document.querySelector('#create-example');
 const exampleStatus = document.querySelector('#example-status');
-exampleButton.addEventListener('click', () => { exampleButton.disabled = true; exampleStatus.hidden = false; exampleStatus.textContent = 'Creating example paper…'; send({type:'createExample'}); });
+let exampleStatusTimer = null;
+function clearExampleStatus() { clearTimeout(exampleStatusTimer); exampleStatusTimer = null; exampleStatus.hidden = true; exampleStatus.textContent = ''; }
+exampleButton.addEventListener('click', () => { clearExampleStatus(); exampleButton.disabled = true; exampleStatus.hidden = false; exampleStatus.textContent = 'Creating example paper…'; send({type:'createExample'}); });
 document.querySelector('#open-pdf').addEventListener('click', () => send({ type: 'openPdf' }));
 const detachButton = document.querySelector('#detach-preview');
 if (window.scholarDetached) { detachButton.querySelector('.tool-label').textContent = 'Return to Joplin'; detachButton.setAttribute('aria-label','Return to Joplin'); }
@@ -112,6 +114,8 @@ document.querySelector('#export-pdf').addEventListener('click', () => { exportMe
 document.querySelector('#export-tex').addEventListener('click', () => { exportMenu.open = false; send({ type: 'export', format: 'tex' }); });
 document.querySelector('#export-bundle').addEventListener('click', () => { exportMenu.open = false; send({ type:'export', format:'bundle' }); });
 document.querySelector('#project-insert').addEventListener('click', () => { document.querySelector('#project-status').textContent='Adding note…'; send({type:'insertProjectNote',value:document.querySelector('#project-note').value}); });
+document.querySelector('#insert-page-break').addEventListener('click', () => { document.querySelector('#layout-status').textContent='Adding page break…'; send({type:'insertPageBreak'}); });
+document.querySelector('#landscape-table').addEventListener('click', () => { document.querySelector('#layout-status').textContent='Preparing table…'; send({type:'landscapeTable'}); });
 function readAuthors() {
   return [...authorsList.querySelectorAll('.author-row')].map(row => ({
     ...row.authorData,
@@ -315,9 +319,9 @@ webviewApi.onMessage(event => {
   if (message.type === 'count') { const value = message.counts; const f = n => Number(n).toLocaleString(); document.querySelector('#count-summary').textContent = `${f(value.words)} words`; document.querySelector('#count-detail').textContent = `Characters: ${f(value.characters)} including spaces; ${f(value.charactersWithoutSpaces)} excluding spaces.`; }
   if (message.type === 'writingWarning') { const warning=document.querySelector('#writing-warning'); warning.textContent=message.message || ''; warning.hidden=!message.message; }
   if (message.type === 'projectInserted' || message.type === 'projectError') document.querySelector('#project-status').textContent=message.message;
-  if (message.type === 'exampleCreating') { exampleButton.disabled = true; exampleStatus.hidden = false; exampleStatus.textContent = 'Creating example paper…'; }
-  if (message.type === 'exampleCreated' || message.type === 'exampleError') { exampleButton.disabled = false; exampleStatus.hidden = false; exampleStatus.textContent = message.message; }
-  if (message.type === 'paperChanged') { commentText.disabled = true; commentInsert.disabled = true; commentSelection.textContent = ''; commentStatus.textContent = 'Select text in the Markdown editor.'; styleNoteId = null; styleSelect.disabled = true; styleStatus.hidden = true; documentStyleNoteId = null; documentStyleSelect.disabled = true; documentStyleStatus.hidden = true; documentOptionsNoteId = null; for (const input of Object.values(documentOptionInputs)) input.disabled = true; showWordCountInput.disabled = true; showCommentsInput.disabled = true; documentOptionsStatus.textContent = 'Loading document options…'; citationKind = null; citationNoteId = null; citationTargets = []; for (const button of citationKinds) button.disabled = true; renderCitationTargets(); if (citeMenu.open) send({type:'loadCitationTargets'}); }
+  if (message.type === 'exampleCreating') { clearExampleStatus(); exampleButton.disabled = true; exampleStatus.hidden = false; exampleStatus.textContent = 'Creating example paper…'; }
+  if (message.type === 'exampleCreated' || message.type === 'exampleError') { clearExampleStatus(); exampleButton.disabled = false; exampleStatus.hidden = false; exampleStatus.textContent = message.message; if (message.type === 'exampleCreated') exampleStatusTimer = setTimeout(clearExampleStatus, 5000); }
+  if (message.type === 'paperChanged') { if (!exampleButton.disabled) clearExampleStatus(); commentText.disabled = true; commentInsert.disabled = true; commentSelection.textContent = ''; commentStatus.textContent = 'Select text in the Markdown editor.'; styleNoteId = null; styleSelect.disabled = true; styleStatus.hidden = true; documentStyleNoteId = null; documentStyleSelect.disabled = true; documentStyleStatus.hidden = true; documentOptionsNoteId = null; for (const input of Object.values(documentOptionInputs)) input.disabled = true; showWordCountInput.disabled = true; showCommentsInput.disabled = true; documentOptionsStatus.textContent = 'Loading document options…'; citationKind = null; citationNoteId = null; citationTargets = []; for (const button of citationKinds) button.disabled = true; renderCitationTargets(); if (citeMenu.open) send({type:'loadCitationTargets'}); }
   if (message.type === 'documentOptions') {
     documentOptionsNoteId = message.noteId;
     for (const key of documentOptionsKeys) { documentOptionInputs[key].value = message.value[key]; documentOptionInputs[key].disabled = !message.noteId; }
@@ -360,6 +364,7 @@ webviewApi.onMessage(event => {
   }
   if (message.type === 'styleError') { styleStatus.hidden = false; styleStatus.textContent = message.message; }
   if (message.type === 'metadataLoading') { authorNoteId = null; metadataBase = null; authorsList.replaceChildren(); setMetadataEnabled(false); authorsStatus.textContent = 'Loading metadata…'; }
+  if (message.type === 'layoutStatus') document.querySelector('#layout-status').textContent = message.message;
   if (message.type === 'metadata') {
     authorNoteId = message.noteId;
     if (!authorNoteId) { metadataBase = null; setMetadataEnabled(false); authorsStatus.textContent = 'Select a note.'; }
@@ -367,9 +372,10 @@ webviewApi.onMessage(event => {
       const draft = authorDrafts.get(authorNoteId); metadataBase = draft?.base || message.metadata; authorRevision = draft?.revision || 0;
       renderAuthors(draft?.authors || metadataBase.authors);
       for (const [key,input] of Object.entries(metadataFields)) { const value = draft?.fields[key] ?? metadataBase.fields[key]; if (input.type === 'checkbox') input.checked = !!value; else input.value = value ?? ''; }
+      document.querySelector('#metadata-keywords-hint').textContent = metadataBase.keywordSource === 'joplin' ? 'Using Joplin note tags by default. Edit here to save separate keywords in YAML; clear them to show none.' : metadataBase.keywordSource === 'tags' ? 'Using YAML tags by default. Edit here to save separate keywords in YAML.' : 'One keyword or phrase per line. YAML keywords override Joplin tags.';
       metadataYaml.value = draft?.yaml ?? metadataBase.yaml;
       setMetadataEnabled(true);
-      authorsStatus.textContent = draft ? (draft.base.version !== message.metadata.version ? 'The note metadata changed. Copy your draft and reload before saving.' : 'Unsaved changes') : metadataBase.authorsError ? `Edit authors in Full YAML: ${metadataBase.authorsError}` : metadataBase.legacy ? 'Older authors are stored separately. Save metadata to add them to this note.' : metadataBase.complex.length ? `Edit ${metadataBase.complex.join(', ')} in Full YAML.` : 'Saved in the note’s YAML metadata.';
+      authorsStatus.textContent = draft ? (draft.base.version !== message.metadata.version ? 'The note metadata changed. Copy your draft and reload before saving.' : 'Unsaved changes') : metadataBase.authorsError ? `Edit authors in Full YAML: ${metadataBase.authorsError}` : metadataBase.legacy ? 'Older authors are stored separately. Save metadata to add them to this note.' : metadataBase.complex.length ? `Edit ${metadataBase.complex.join(', ')} in Full YAML.` : metadataBase.keywordSource === 'joplin' && metadataBase.fields.keywords ? 'Keywords come from Joplin tags until you edit them here.' : 'Metadata is saved in the note’s YAML.';
     }
   }
   if (message.type === 'metadataError') { metadataBase = null; setMetadataEnabled(false); authorsStatus.textContent = message.message; }

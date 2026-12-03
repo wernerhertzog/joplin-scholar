@@ -77,3 +77,17 @@ test('comments wrap the exact selection and refuse changed or unsupported select
     assert.deepEqual(commands.scholar__insertComment(text,from,to,'note'),{ok:false,reason:'context'});
   }
 });
+
+test('layout edits are atomic and refuse a stale cursor or note', () => {
+  let text='Before table after', head=8;
+  const commands={};
+  const view={editable:true,state:{doc:{toString:()=>text},selection:{main:{get head(){return head;}}}},focus:()=>{},dispatch:({changes,selection})=>{text=text.slice(0,changes.from)+changes.insert+text.slice(changes.to);head=selection.anchor;}};
+  script.plugin({cm6:true,editor:view,registerCommand:(name,fn)=>{commands[name]=fn;}});
+  const original=text, change={from:7,to:12,insert:'marked table'};
+  assert.deepEqual(commands.scholar__applyLayout(original,head,change),{ok:true});
+  assert.equal(text,'Before marked table after');
+  assert.deepEqual(commands.scholar__applyLayout(original,8,change),{ok:false,reason:'changed'});
+  assert.deepEqual(commands.scholar__applyLayout(text,head-1,change),{ok:false,reason:'changed'});
+  view.editable=false;
+  assert.deepEqual(commands.scholar__applyLayout(text,head,change),{ok:false,reason:'readonly'});
+});

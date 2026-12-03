@@ -24,6 +24,22 @@ test('assembles nested notes in order, skips child YAML and preserves code examp
   await assert.rejects(resolveProject(root,{get:async()=>{throw new Error('missing');}}),/Could not load included note/);
 });
 
+test('loads nested project notes through Joplin\'s stateful sandbox proxy',async()=>{
+  const paths=[], notes={[a]:{id:a,body:'First\n\n{{include-note:'+b+'}}'},[b]:{id:b,body:'Second'}};
+  const handler={
+    get(target,prop) {
+      if (!target.namespace) { const original=target; const wrapper=(...args)=>original(...args); wrapper.namespace=[prop]; target=wrapper; }
+      else target.namespace.push(prop);
+      return new Proxy(target,handler);
+    },
+    apply(target,_this,args) { const name=target.namespace.join('.');target.namespace.pop();return target(name,args); },
+  };
+  const joplin=new Proxy(async(name,args)=>{paths.push(name);if(name!=='data.get')throw new Error('Bad API path: '+name);return notes[args[0][1]];},handler);
+  const result=await resolveProject({id:'root',body:'{{include-note:'+a+'}}'},joplin.data);
+  assert.match(result.body,/First[\s\S]*Second/);
+  assert.deepEqual(paths,['data.get','data.get']);
+});
+
 test('creates an Overleaf ZIP with the generated source and image', {skip:!process.env.SCHOLAR_TEST_PANDOC},async()=>{
   const id='1234567890abcdef1234567890abcdef', root=await fs.mkdtemp(path.join(os.tmpdir(),'scholar-bundle-test-'));
   let result;

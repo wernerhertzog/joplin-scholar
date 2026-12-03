@@ -162,6 +162,11 @@ test('PDF preview scales immediately, scrolls normally and renders nearby pages'
     await page.evaluate(() => window.onPluginMessage({type:'exampleError', message:'Select a notebook first.'}));
     assert.equal(await page.locator('#example-status').textContent(), 'Select a notebook first.');
     assert.equal(await page.locator('#create-example').isEnabled(), true);
+    await page.evaluate(() => window.onPluginMessage({type:'exampleCreated', message:'Example paper created.'}));
+    assert.equal(await page.locator('#example-status').isVisible(), true);
+    await page.locator('#example-status').waitFor({state:'hidden',timeout:7000});
+    await page.evaluate(() => { window.onPluginMessage({type:'exampleCreated', message:'Example paper created.'}); window.onPluginMessage({type:'paperChanged'}); });
+    assert.equal(await page.locator('#example-status').isHidden(), true);
     await page.evaluate(() => window.onPluginMessage({type:'documentStyle', noteId:'n1', value:'default', overrides:[], customTemplate:false}));
     await page.locator('#document-style').selectOption('manuscript');
     assert.ok(await page.evaluate(() => window.messages.some(message => message.type === 'setDocumentStyle' && message.noteId === 'n1' && message.value === 'manuscript')));

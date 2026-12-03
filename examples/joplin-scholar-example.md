@@ -111,6 +111,41 @@ For Table \@ref(tab:workflow), write a Pandoc pipe table or insert a table using
 
 Table: A practical workflow for a paper written in Joplin. {#tab:workflow}
 
+[pagebreak]
+
+## Page breaks and landscape tables
+
+This section starts on a new page because its source has `[pagebreak]` on a line by itself. In the Markdown editor, place the cursor where the next page should start and choose **Page layout → Insert page break** to insert the marker. The break also places any figures waiting to be printed.
+
+A wide or long table can be placed on one landscape page. Table \@ref(tab:landscape) contains fictional observations to show the layout. Put the cursor inside a Markdown table or its caption and choose **Page layout → Fit table on landscape page**. Scholar surrounds it with the `landscape-table` markers visible in the source; remove those marker lines to restore the normal layout. The table and caption are scaled together, so check that the text remains readable; split exceptionally large tables if necessary. The following landscape page starts automatically and the subsequent text returns to portrait.
+
+::: {.landscape-table}
+
+| Case | Study setting | Method | Participants | Status |
+|:-----|:--------------|:-------|:-------------|:-------|
+| A01 | Urban | Survey | 24 | Complete |
+| A02 | Rural | Interview | 18 | Complete |
+| A03 | Urban | Interview | 15 | In review |
+| A04 | Rural | Survey | 32 | Complete |
+| A05 | Coastal | Survey | 21 | Complete |
+| A06 | Mountain | Interview | 12 | In review |
+| A07 | Urban | Observation | 28 | Complete |
+| A08 | Rural | Observation | 16 | Complete |
+| A09 | Coastal | Interview | 14 | In review |
+| A10 | Mountain | Survey | 20 | Complete |
+| A11 | Urban | Survey | 22 | Complete |
+| A12 | Rural | Interview | 19 | In review |
+| A13 | Coastal | Observation | 17 | Complete |
+| A14 | Mountain | Observation | 13 | Complete |
+| A15 | Urban | Interview | 25 | In review |
+| A16 | Rural | Survey | 30 | Complete |
+
+Table: A longer illustrative table fitted to one landscape page. {#tab:landscape}
+
+:::
+
+Pandoc sizes short table columns to their contents. For a wider pipe table, it can use the relative lengths of the separator row's dashes as approximate column widths; see the Scholar documentation for an example. Joplin and its table plugins can edit the underlying Markdown, but check the PDF after formatting it.
+
 ## Reviewing with comments
 
 This example includes <!-- scholar:highlight -->a passage that needs a source<!-- scholar:end-highlight --><!-- Add a source here. -->. In **Document options**, turn on **Show comments in PDF margins** to highlight the passage and see the note beside it. The option is off by default; turn it off again for a clean submission.
