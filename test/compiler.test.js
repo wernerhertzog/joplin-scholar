@@ -422,6 +422,36 @@ test('direct Zotero bibliography resolves only real citation keys', { skip: !pro
   } finally { await clean(tex); await clean(pdf); await clean(plain); await clean(directMetadata); await new Promise(resolve=>server.close(resolve)); }
 });
 
+test('rich-text escaped citations reconnect to Zotero and render without modifying the note', { skip: !process.env.SCHOLAR_TEST_PANDOC }, async () => {
+  const http = require('node:http');
+  const calls = [];
+  const server = http.createServer((request, response) => {
+    let body = ''; request.on('data', chunk => body += chunk); request.on('end', () => {
+      calls.push(JSON.parse(body));
+      response.writeHead(200, {'Content-Type':'application/json'});
+      response.end(JSON.stringify({jsonrpc:'2.0', id:1, result:'@article{smith2023, author={Smith, Jane}, title={A study}, year={2023}}'}));
+    });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const opts = {pandoc:process.env.SCHOLAR_TEST_PANDOC, bibliographySource:'zotero', zoteroEndpoint:`http://127.0.0.1:${server.address().port}/better-bibtex/json-rpc`};
+  const body = 'A claim \\[@smith2023\\].\n\n# References\n\n# Appendix\n';
+  const note = {id:'rich-text', title:'Rich text', body};
+  let tex;
+  try {
+    await new Promise(resolve => server.close(resolve));
+    await assert.rejects(compile(note, {}, opts, 'tex'), error => error.code === 'SCHOLAR_ZOTERO_UNAVAILABLE');
+    await new Promise(resolve => server.listen(Number(new URL(opts.zoteroEndpoint).port), '127.0.0.1', resolve));
+    tex = await compile(note, {}, opts, 'tex');
+    const output = tex.output.toString();
+    assert.deepEqual(calls[0].params[0], ['smith2023']);
+    assert.match(output, /Smith[ ,]+2023/);
+    assert.match(output, /A Study/);
+    assert.ok(output.indexOf('A Study') < output.indexOf('Appendix'));
+    assert.doesNotMatch(output, /@smith2023/);
+    assert.equal(note.body, body);
+  } finally { await clean(tex); await new Promise(resolve => server.close(resolve)); }
+});
+
 test('combines embedded references with new Zotero citations', { skip: !process.env.SCHOLAR_TEST_PANDOC }, async () => {
   const http = require('node:http');
   const calls = [];

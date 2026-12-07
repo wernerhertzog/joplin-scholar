@@ -284,7 +284,7 @@ LaTeX may move figures to a later page when they do not fit. If pending figures 
 
 The picker and reference lookup communicate with Zotero's Better BibTeX service on this computer. Cancelling does not change the note or clipboard. If the note or cursor changes while the Zotero picker is open, Scholar leaves the note untouched and offers the citation to copy instead. In direct mode, Scholar looks up the cited keys in My Library; a numeric library ID can be entered in settings to use one group library instead. Citations from multiple libraries in the same document and `nocite: @*` are not supported in direct mode; use a bibliography file for those cases. Joplin’s rich-text editor may alter Pandoc citation syntax, so use the Markdown editor to insert citations and cross-references.
 
-After changing an item in Zotero, use **Cite → Refresh references** to rebuild the preview. Scholar warns when it detects an escaped citation that Joplin's rich-text editor may have changed. It does not automatically rewrite the note or guarantee that every specialised Markdown construct survives switching editors; inspect the Markdown and keep a backup before switching.
+After changing an item in Zotero, use **Cite → Refresh references** to rebuild the preview. If Zotero was closed when a cited paper was built, Scholar retries automatically while the preview is open. Joplin's rich-text editor may escape citation brackets; Scholar interprets escaped citation brackets for previews and exports without changing the note. Put an escaped citation in inline code to display it literally. Other specialised Markdown constructs may still change when switching editors; inspect the Markdown and keep a backup before switching.
 
 ## Academic references
 

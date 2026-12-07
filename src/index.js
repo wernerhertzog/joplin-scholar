@@ -173,8 +173,9 @@ joplin.plugins.register({ onStart: async function() {
     if (!result || typeof result !== 'object') throw new Error('Switch to Joplin’s Markdown editor before inserting a citation.');
     if (!result.ok) throw new Error(result.reason === 'overlap' ? 'Place the cursor where the reference should go, outside the selected target.' : result.reason === 'readonly' ? 'This note is read-only.' : 'The note or cursor changed. Choose the reference again.');
   }
+  let zoteroRetryTimer = null;
   function schedule(immediate = false, selectionChanged = false) {
-    generation++; const scheduledVersion = generation; clearTimeout(timer); clearTimeout(countTimer);
+    generation++; const scheduledVersion = generation; clearTimeout(timer); clearTimeout(countTimer); clearTimeout(zoteroRetryTimer); zoteroRetryTimer = null;
     if (selectionChanged) { selectedId = null; lastPdf = null; lastCounts = null; send({ type: 'clear' }); }
     if (webviewReady) { send({ type: 'waiting' }); send({type:'countWaiting'}); }
     countTimer = setTimeout(() => { countRequested = true; void drainCount(); }, immediate ? 0 : 500);
@@ -244,7 +245,14 @@ joplin.plugins.register({ onStart: async function() {
           result = await compile(note, joplin.data, config, 'pdf');
           if (version === generation) { lastPdf = { base64: result.output.toString('base64'), title: note.title }; send({ type: 'pdf', ...lastPdf }); }
         } catch (error) {
-          if (version === generation) send({ type: 'error', message: error.message });
+          if (version === generation) {
+            send({ type: 'error', message: error.message });
+            if (error.code === 'SCHOLAR_ZOTERO_UNAVAILABLE') {
+              clearTimeout(zoteroRetryTimer);
+              zoteroRetryTimer = setTimeout(() => { zoteroRetryTimer = null; if (version === generation) schedule(true); }, 10000);
+              zoteroRetryTimer?.unref?.();
+            }
+          }
         } finally { await clean(result); }
       }
     } finally { compiling = false; if (requested) void drain(); }

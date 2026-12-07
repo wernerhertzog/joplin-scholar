@@ -19,6 +19,7 @@ const { countPaper } = require('./paper-counts');
 const { prepareCommentBlocks, transformReviewComments } = require('./review-comments');
 const { mayHaveBibliographyHeading, placeBibliography } = require('./bibliography-placement');
 const { fallbackKeywords } = require('./note-keywords');
+const { restoreRichTextCitations } = require('./rich-text-citations');
 const landscape = require('./landscape-table');
 const {zipSync, strToU8} = require('fflate');
 const MARKDOWN_FORMAT = 'markdown+tex_math_single_backslash';
@@ -150,7 +151,7 @@ async function stageNote(note, data, dir) {
   const source = note.body || '';
   const header = source.match(/^\uFEFF?---[ \t]*\r?\n(?:[^\n]*\n)*?(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/);
   const prefix = header ? header[0] : '';
-  let body = prefix + expandTocMarkers(formatAbstract(formatFootnotes(prepareCommentBlocks(source.slice(prefix.length)))));
+  let body = prefix + expandTocMarkers(formatAbstract(formatFootnotes(prepareCommentBlocks(restoreRichTextCitations(source.slice(prefix.length))))));
   // Only rewrite images. Joplin note links and other attachments are not Pandoc images.
   const matches = [...body.matchAll(/(!\[(?:\\.|[^\]\\])*\]\(\s*)<?:\/([a-f0-9]{32})>?(?=\s|\))/gi)];
   if (matches.length) await fs.mkdir(path.join(dir, 'assets'), { recursive: true });

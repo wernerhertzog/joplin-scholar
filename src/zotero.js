@@ -17,7 +17,11 @@ function exportBibliography(keys, libraryId = '', endpoint = DEFAULT_RPC) {
       response.on('data', chunk => { text += chunk; if (text.length > 20 * 1024 * 1024 && !tooLarge) { tooLarge = true; response.destroy(new Error('Zotero returned an unexpectedly large bibliography.')); } });
       response.on('error', reject);
       response.on('end', () => {
-        if (response.statusCode !== 200) return reject(new Error(`Zotero bibliography lookup returned HTTP ${response.statusCode}. Check that Better BibTeX is installed and enabled.`));
+        if (response.statusCode !== 200) {
+          const error = new Error(`Zotero bibliography lookup returned HTTP ${response.statusCode}. Check that Better BibTeX is installed and enabled.`);
+          if (response.statusCode === 404 || response.statusCode >= 500) error.code = 'SCHOLAR_ZOTERO_UNAVAILABLE';
+          return reject(error);
+        }
         try {
           const result = JSON.parse(text);
           if (result.error) return reject(new Error(`Zotero could not find the cited sources: ${result.error.message || 'unknown error'}`));
@@ -26,9 +30,13 @@ function exportBibliography(keys, libraryId = '', endpoint = DEFAULT_RPC) {
         } catch { reject(new Error('Zotero returned an invalid bibliography response.')); }
       });
     });
-    request.setTimeout(30000, () => request.destroy(new Error('Zotero bibliography lookup timed out.')));
+    request.setTimeout(30000, () => { const error = new Error('Zotero bibliography lookup timed out.'); error.code = 'SCHOLAR_ZOTERO_UNAVAILABLE'; request.destroy(error); });
     request.on('error', error => {
-      if (error.code === 'ECONNREFUSED' || error.code === 'EHOSTUNREACH') reject(new Error('Start Zotero and enable Better BibTeX to load the references directly.'));
+      if (['ECONNREFUSED','EHOSTUNREACH','ECONNRESET','ETIMEDOUT'].includes(error.code)) {
+        const unavailable = new Error('Start Zotero and enable Better BibTeX to load the references directly. The preview will retry automatically.');
+        unavailable.code = 'SCHOLAR_ZOTERO_UNAVAILABLE';
+        reject(unavailable);
+      }
       else reject(error);
     });
     request.end(body);

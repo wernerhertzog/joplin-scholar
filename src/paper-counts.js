@@ -8,6 +8,7 @@ const {resolveProject} = require('./projects');
 const {formatFootnotes} = require('./paper-data');
 const {splitFrontMatter} = require('./metadata-editor');
 const {prepareCommentBlocks} = require('./review-comments');
+const {restoreRichTextCitations} = require('./rich-text-citations');
 const run = promisify(execFile);
 
 // Count readable prose from Pandoc's original AST, before citeproc or layout.
@@ -51,7 +52,7 @@ async function countPaper(note, data, options = {}) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'scholar-count-'));
   try {
     const parts = splitFrontMatter(assembled.body || '');
-    await fs.writeFile(path.join(dir, 'paper.md'), parts.head + formatFootnotes(prepareCommentBlocks(parts.tail)), 'utf8');
+    await fs.writeFile(path.join(dir, 'paper.md'), parts.head + formatFootnotes(prepareCommentBlocks(restoreRichTextCitations(parts.tail))), 'utf8');
     const extra = process.platform === 'darwin' ? ['/opt/homebrew/bin','/usr/local/bin','/Library/TeX/texbin'] : ['/usr/local/bin','/usr/bin'];
     const result = await run(options.pandoc || 'pandoc', ['paper.md','--from=markdown+tex_math_single_backslash','--to=json'], {cwd:dir,env:{...process.env,PATH:[...extra,process.env.PATH || ''].join(path.delimiter)},timeout:30000,maxBuffer:20*1024*1024});
     return countDocument(JSON.parse(result.stdout));
