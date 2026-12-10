@@ -5,13 +5,14 @@ const { MIGRATED_KEY, inspectMetadata, updateMetadata, splitFrontMatter } = requ
 const { STYLE_KEY, labels: styleLabels, styleId } = require('./citation-styles');
 const { DOCUMENT_STYLE_KEY, documentStyles, documentStyleId, layoutOverrides, layoutDefaults } = require('./document-styles');
 const { DOCUMENT_OPTIONS_KEY, normalizeDocumentOptions } = require('./document-options');
-const { chooseCitation } = require('./zotero');
+const { chooseCitation, lookupCitationItems } = require('./zotero');
+const { findCitation, parseBracketed, serializeCitation } = require('./citation-edit');
 const { targetList } = require('./citation-targets');
 const { writingWarning } = require('./writing-diagnostics');
 const { countPaper } = require('./paper-counts');
 const { fallbackKeywords, keywordSource, noteTags } = require('./note-keywords');
 const { landscapeEdit } = require('./layout-edit');
-const { openPdfSnapshot } = require('./open-pdf');
+const { openPdfSnapshot, openWithDefault } = require('./open-pdf');
 const { createDetachedPreview } = require('./detached-preview');
 const fs = require('fs/promises');
 const path = require('path');
@@ -48,12 +49,13 @@ joplin.plugins.register({ onStart: async function() {
       <button class="tool-toggle" type="button" title="Project" aria-label="Project" aria-expanded="false" aria-controls="project-panel"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 2h9v11H3z"/></svg><span class="tool-label">Project</span></button>
       <button class="tool-toggle" type="button" title="Page layout" aria-label="Page layout" aria-expanded="false" aria-controls="layout-panel"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v7H5zM5 14h14v7H5zM3 12h18"/></svg><span class="tool-label">Page layout</span></button>
       <button class="tool-toggle" type="button" title="Document metadata" aria-label="Document metadata" aria-expanded="false" aria-controls="metadata-panel"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h10l4 4v14H5zM14 3v5h5M8 13h8M8 17h6"/></svg><span class="tool-label">Document metadata</span></button>
-      <details class="cite-menu" id="cite-menu"><summary title="Cite" aria-label="Cite"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 7H5v6h5v-3c0 4-1 6-4 7M20 7h-5v6h5v-3c0 4-1 6-4 7"/></svg><span class="tool-label">Cite</span></summary><div class="cite-options" aria-label="Add a citation"><p class="hint">Place the cursor in the Markdown editor, then choose a source.</p><div class="citation-kinds"><button id="pick-citation" type="button">From Zotero</button><button data-citation-kind="sec" type="button" disabled>Section</button><button data-citation-kind="fig" type="button" disabled>Figure</button><button data-citation-kind="tab" type="button" disabled>Table</button></div><div id="citation-targets" class="citation-targets" hidden></div><button id="refresh-zotero" type="button">Refresh references</button><p id="citation-status" class="hint" role="status">Choose a source to insert a reference.</p><code id="citation-result" class="citation-result" hidden></code><button id="copy-citation-result" type="button" hidden>Copy citation</button></div></details>
+      <details class="cite-menu" id="cite-menu"><summary title="Cite" aria-label="Cite"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 7H5v6h5v-3c0 4-1 6-4 7M20 7h-5v6h5v-3c0 4-1 6-4 7"/></svg><span class="tool-label">Cite</span></summary><div class="cite-options" aria-label="Add a citation"><p class="hint">Place the cursor in the Markdown editor, then choose a source.</p><div class="citation-kinds"><button id="pick-citation" type="button">From Zotero</button><button id="edit-citation" type="button">Edit citation</button><button data-citation-kind="sec" type="button" disabled>Section</button><button data-citation-kind="fig" type="button" disabled>Figure</button><button data-citation-kind="tab" type="button" disabled>Table</button></div><div id="citation-targets" class="citation-targets" hidden></div><button id="refresh-zotero" type="button">Refresh references</button><p id="citation-status" class="hint" role="status">Choose a source to insert a reference.</p><code id="citation-result" class="citation-result" hidden></code><button id="copy-citation-result" type="button" hidden>Copy citation</button></div></details>
       <button class="tool-toggle" type="button" title="Footnote" aria-label="Footnote" aria-expanded="false" aria-controls="footnote-panel"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17h16M5 21h7M7 4v9M5 6l2-2M16 6c0-2 3-2 3 0 0 1-3 3-3 4h3"/></svg><span class="tool-label">Footnote</span></button>
       <button id="comment-toggle" class="tool-toggle" type="button" title="Add comment" aria-label="Add comment" aria-expanded="false" aria-controls="comment-panel"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12H9l-5 4zM12 7v6M9 10h6"/></svg><span class="tool-label">Add comment</span></button>
     </header>
     <p id="example-status" class="hint" role="status" aria-live="polite" hidden></p>
     <p id="writing-warning" class="hint" role="status" hidden></p>
+    <section class="paper-controls" id="citation-edit-panel" aria-label="Edit citation" hidden><div class="form-inner"><p class="hint">Edit the sources in this citation. The note changes only when you save.</p><div id="citation-edit-items"></div><div class="actions"><button id="citation-add-source" type="button">Add from Zotero</button><button id="citation-save" type="button">Save citation</button><button id="citation-cancel" type="button">Cancel</button></div><p id="citation-edit-status" class="hint" role="status"></p></div></section>
     <section class="paper-controls" id="layout-panel" aria-label="Page layout" hidden><div class="form-inner"><p class="hint">Use the Markdown editor. Place the cursor where a page should start, or inside a table to fit it on a landscape page.</p><div class="actions"><button id="insert-page-break" type="button">Insert page break</button><button id="landscape-table" type="button">Fit table on landscape page</button></div><p id="layout-status" class="hint" role="status">Landscape tables are scaled to fit; very large tables may become hard to read.</p></div></section>
     <section class="paper-controls" id="project-panel" aria-label="Paper project" hidden><div class="form-inner"><p class="hint">Copy a Joplin note link, then insert it at the desired position. Included notes stay separate and appear in this paper in order.</p><label for="project-note">Joplin note link or ID</label><input id="project-note" type="text" placeholder=":/note-id"><button id="project-insert" type="button">Insert note</button><p id="project-status" class="hint" role="status">Use the Markdown editor to insert a note.</p></div></section>
     <section class="paper-controls" id="document-options-panel" aria-label="Document options" hidden><div class="form-inner document-options">
@@ -83,7 +85,7 @@ joplin.plugins.register({ onStart: async function() {
   let generation = 0, timer = null, countTimer = null, counting = false, countRequested = false, lastCounts = null, compiling = false, requested = false, selectedId = null, lastPdf = null, webviewReady = false, authorLoadId = 0, authorView = null, choosingCitation = false, creatingExample = false, openingDetached = false, styleLoadId = 0, documentStyleLoadId = 0, documentOptionsLoadId = 0, citationLoadId = 0, citationView = null, commentView = null;
   let tagState = null, pollingTags = false;
   async function sendToolbarStyle() { const value = (await joplin.settings.values(['toolbarStyle'])).toolbarStyle; send({type:'toolbarStyle',value:value === 'text' ? 'text' : 'icons'}); }
-  async function options() { const o = await joplin.settings.values(['pandoc', 'engine', 'bibliographySource', 'bibliography', 'zoteroLibrary', 'csl', 'template', 'springerClass', 'delay']); for (const k of ['pandoc','engine','bibliographySource','bibliography','zoteroLibrary','csl','template','springerClass']) o[k] = String(o[k] || '').trim(); return o; }
+  async function options() { const o = await joplin.settings.values(['pandoc', 'engine', 'bibliographySource', 'bibliography', 'zoteroLibrary', 'csl', 'template', 'springerClass', 'delay']); for (const k of ['pandoc','engine','bibliographySource','bibliography','zoteroLibrary','csl','template','springerClass']) o[k] = String(o[k] || '').trim(); o.pluginDir = await joplin.plugins.installationDir(); return o; }
   async function authorsFor(noteId) { if (await joplin.data.userDataGet(1, noteId, MIGRATED_KEY)) return []; return normalizeAuthors((await joplin.data.userDataGet(1, noteId, AUTHOR_KEY)) || []); }
   async function styleFor(noteId) { const value = await joplin.data.userDataGet(1, noteId, STYLE_KEY); return styleId(value) || 'default'; }
   async function documentStyleFor(noteId) { return documentStyleId(await joplin.data.userDataGet(1, noteId, DOCUMENT_STYLE_KEY)) || 'default'; }
@@ -172,6 +174,14 @@ joplin.plugins.register({ onStart: async function() {
     catch (_) { throw new Error('Switch to Joplin’s Markdown editor before inserting a citation.'); }
     if (!result || typeof result !== 'object') throw new Error('Switch to Joplin’s Markdown editor before inserting a citation.');
     if (!result.ok) throw new Error(result.reason === 'overlap' ? 'Place the cursor where the reference should go, outside the selected target.' : result.reason === 'readonly' ? 'This note is read-only.' : 'The note or cursor changed. Choose the reference again.');
+  }
+  let citationEditView = null, citationEditRevision = 0;
+  async function loadCitationDetails(view, keys) {
+    try {
+      const config = await options();
+      const items = await lookupCitationItems([...new Set(keys)], config.zoteroLibrary);
+      if (citationEditView === view) send({type:'citationEditDetails', revision:view.revision, items});
+    } catch (_) { if (citationEditView === view) send({type:'citationEditDetailsUnavailable', revision:view.revision}); }
   }
   let zoteroRetryTimer = null;
   function schedule(immediate = false, selectionChanged = false) {
@@ -493,6 +503,62 @@ joplin.plugins.register({ onStart: async function() {
         if ((await joplin.workspace.selectedNote())?.id === note.id) schedule();
       } catch (error) { send({type:'metadataSaveError', noteId:message.noteId, message:error.message}); }
     }
+    if (message.type === 'editCitation') {
+      try {
+        const note = await joplin.workspace.selectedNote();
+        if (!note) throw new Error('Select a note first.');
+        const snapshot = await citationSnapshot();
+        const citation = findCitation(snapshot.text, snapshot.head);
+        if ((await joplin.workspace.selectedNote())?.id !== note.id) throw new Error('The selected note changed. Try again.');
+        const view = {noteId:note.id, snapshot, citation, revision:++citationEditRevision, originalItems:[...citation.items], keys:new Set(citation.items.map(item=>item.key))};
+        citationEditView = view;
+        send({type:'citationEditOpened', revision:view.revision, items:citation.items});
+        void loadCitationDetails(view, citation.items.map(item=>item.key));
+      } catch (error) { send({type:'citationError', message:error.message}); }
+    }
+    if (message.type === 'cancelCitationEdit') { if (citationEditView?.revision === message.revision) citationEditView = null; }
+    if (message.type === 'saveCitationEdit') {
+      try {
+        const view = citationEditView;
+        if (!view || view.revision !== message.revision || (await joplin.workspace.selectedNote())?.id !== view.noteId) throw new Error('The selected note or citation changed. Open the citation again.');
+        if (!Array.isArray(message.items) || message.items.some(item => !view.keys.has(item?.key))) throw new Error('Choose new sources through Zotero before saving.');
+        const insert = serializeCitation(message.items, view.originalItems, view.citation.escaped);
+        const change = {from:view.citation.from, to:view.citation.to, insert};
+        const result = await joplin.commands.execute('editor.execCommand', {name:'scholar__applyLayout',args:[view.snapshot.text,view.snapshot.head,change]});
+        if (!result?.ok) throw new Error(result?.reason === 'readonly' ? 'This note is read-only.' : 'The note or cursor changed. Your draft is still here; reopen the citation before saving.');
+        citationEditView = null; send({type:'citationEditSaved',revision:view.revision}); schedule();
+      } catch (error) { send({type:'citationEditError',revision:message.revision,message:error.message}); }
+    }
+    if (message.type === 'addCitationSources' && !choosingCitation) {
+      const view = citationEditView;
+      if (view && view.revision === message.revision) {
+        choosingCitation = true; send({type:'citationEditPicking',revision:view.revision});
+        try {
+          const picked = await chooseCitation();
+          if (!picked) { if (citationEditView === view) send({type:'citationEditPickCancelled',revision:view.revision}); }
+          else {
+            const added = parseBracketed(picked).items;
+            if (citationEditView !== view || (await joplin.workspace.selectedNote())?.id !== view.noteId) throw new Error('The selected note or citation changed.');
+            for (const item of added) { view.keys.add(item.key); view.originalItems.push(item); }
+            send({type:'citationEditSourcesAdded',revision:view.revision,items:added});
+            void loadCitationDetails(view, added.map(item=>item.key));
+          }
+        } catch (error) { if (citationEditView === view) send({type:'citationEditError',revision:view.revision,message:error.message}); }
+        finally { choosingCitation = false; }
+      }
+    }
+    if (message.type === 'openCitationInZotero') {
+      try {
+        const view = citationEditView;
+        if (!view || view.revision !== message.revision || !view.keys.has(message.key) || (await joplin.workspace.selectedNote())?.id !== view.noteId) throw new Error('The citation changed. Open it again.');
+        const config = await options();
+        const items = await lookupCitationItems([message.key],config.zoteroLibrary);
+        const uri = items[message.key]?.selectUrl;
+        if (!uri) throw new Error('This source could not be found in the configured Zotero library.');
+        if (citationEditView !== view || (await joplin.workspace.selectedNote())?.id !== view.noteId) throw new Error('The selected note changed.');
+        await openWithDefault(uri);
+      } catch (error) { send({type:'citationEditError',revision:message.revision,message:error.message}); }
+    }
     if (message.type === 'pickCitation' && !choosingCitation) {
       choosingCitation = true;
       send({type:'citationPicking'});
@@ -537,6 +603,6 @@ joplin.plugins.register({ onStart: async function() {
   await joplin.views.toolbarButtons.create('toggleJoplinScholarToolbar', 'toggleJoplinScholar', 'noteToolbar');
   await joplin.views.menuItems.create('toggleJoplinScholarMenu', 'toggleJoplinScholar', 'view');
   await joplin.workspace.onNoteChange(() => { void loadAuthors(); void loadStyle(); void loadDocumentStyle(); void loadDocumentOptions(); send({type:'citationTargetsDirty'}); schedule(); });
-  await joplin.workspace.onNoteSelectionChange(() => { authorView = null; commentView = null; send({type:'metadataLoading'}); send({type:'paperChanged'}); void loadAuthors(); void loadStyle(); void loadDocumentStyle(); void loadDocumentOptions(); schedule(true, true); });
+  await joplin.workspace.onNoteSelectionChange(() => { authorView = null; commentView = null; citationEditView = null; send({type:'metadataLoading'}); send({type:'paperChanged'}); void loadAuthors(); void loadStyle(); void loadDocumentStyle(); void loadDocumentOptions(); schedule(true, true); });
   await joplin.settings.onChange(() => { void sendToolbarStyle(); void loadDocumentStyle(); void loadDocumentOptions(); schedule(true); });
 }});

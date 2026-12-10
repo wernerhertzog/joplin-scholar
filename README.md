@@ -4,7 +4,7 @@
 
 A desktop Joplin plugin for writing academic papers in Markdown. Scholar builds a live, typeset PDF preview as you write and can export PDF or LaTeX using Pandoc and a LaTeX engine installed on your computer.
 
-Scholar supports abstracts; authors and affiliations; footnotes; captioned figures and tables; contents, figure and table lists; Pandoc citations; Zotero integration; and bundled citation styles. The preview supports text selection, zoom, and opening a snapshot in your default PDF viewer.
+Scholar supports abstracts; authors and affiliations; footnotes; captioned figures and tables; numbered interlinear glosses; contents, figure and table lists; Pandoc citations; Zotero integration; and bundled citation styles. The preview supports text selection, zoom, and opening a snapshot in your default PDF viewer.
 
 ## Install and set up
 
@@ -27,7 +27,7 @@ Click **Detach** and then **Open Scholar window** in your browser to move the li
 
 ## Try the example paper
 
-Select a notebook and click **Example paper** in the Scholar panel. Scholar creates and opens a new note in that notebook, with a real image attachment. The paper explains and demonstrates authors, an abstract, contents lists, figures and tables, landscape tables and page breaks, math and equation references, footnotes, review comments, citations, bibliography styles, the preview, and export. Explore its Markdown beside the PDF preview, then edit your copy. Enable **Document options → Show comments in PDF margins** to see the example's highlighted passage and margin notes; this option is off by default. Clicking the button again creates another independent copy; existing notes are never overwritten. The example is also available as [Markdown](examples/joplin-scholar-example.md), its [image](examples/example-workflow.png), and a [sample PDF](examples/joplin-scholar-example.pdf) with review comments enabled. When using the Markdown outside the button, import the image as a Joplin attachment and replace its relative image path with Joplin's attachment link.
+Select a notebook and click **Example paper** in the Scholar panel. Scholar creates and opens a new note in that notebook, with a real image attachment. The paper explains and demonstrates authors, an abstract, contents lists, figures and tables, landscape tables and page breaks, math and equation references, linguistic glosses, footnotes, review comments, citations, bibliography styles, the preview, and export. Explore its Markdown beside the PDF preview, then edit your copy. Enable **Document options → Show comments in PDF margins** to see the example's highlighted passage and margin notes; this option is off by default. Clicking the button again creates another independent copy; existing notes are never overwritten. The example is also available as [Markdown](examples/joplin-scholar-example.md), its [image](examples/example-workflow.png), and a [sample PDF](examples/joplin-scholar-example.pdf) with review comments enabled. When using the Markdown outside the button, import the image as a Joplin attachment and replace its relative image path with Joplin's attachment link.
 
 The example includes inline reference records and an explicit empty `bibliography: []` in its YAML. Those records make the example self-contained, so Zotero is not required to preview it. If you add a citation that is not embedded, Scholar can retrieve the missing reference from Zotero or a configured bibliography file. A working Pandoc and LaTeX installation is still required for the PDF preview.
 
@@ -132,6 +132,43 @@ Both `author` and `authors` are accepted. A single author can be a string, or au
 Authors previously saved by older versions are shown in the panel. Saving metadata copies them into the note's YAML; until then, existing saved authors remain available to previews and exports. Save metadata while the note is open in Joplin's Markdown editor: Scholar checks the live editor before changing its front matter so unsaved writing is not overwritten. If the note is still being saved, wait and try again. If metadata changes elsewhere while you have a panel draft, copy the draft and use **Reload metadata** before saving. Edits to the same field in both the guided fields and Full YAML must be saved one at a time. Switching to the rich-text editor may alter YAML.
 
 Joplin's own note properties, including its internal author, note timestamps, tags, and source URL, are separate from Scholar's paper metadata. Aside from using note tags as the default paper keywords described above, Scholar does not automatically synchronize them with YAML. Joplin's [Markdown with Front Matter importer/exporter](https://joplinapp.org/help/dev/spec/interop_with_frontmatter/) uses some of the same field names for note properties, and its importer ignores unsupported fields. Do not assume a round trip through that format will preserve all Scholar metadata; keep a copy of your original note and check the imported result.
+
+## Interlinear glosses
+
+Write linguistic examples directly in Joplin's **Markdown editor**. Scholar includes adapted versions of [pandoc-glossify](https://github.com/tzakharko/pandoc-glossify) and [pandoc-ling](https://github.com/cysouw/pandoc-ling), so neither filter nor R needs to be installed separately. The examples are numbered in their order in the paper, even when both syntaxes are used. References update when examples move and are clickable in the PDF.
+
+With pandoc-glossify, use a `gloss` code block, give it a unique label, and refer to it with `@gloss:label`:
+
+````markdown
+```{#children .gloss}
+çocuk-lar  gel-di
+child-PL   come-PST
+'The children came.'
+```
+
+See @gloss:children.
+````
+
+The first two lines contain the original words and their glosses; align the start of each word and its gloss with spaces in the Markdown source. The quoted line is the translation. The filter also supports its relative references such as `@gloss:last` and `@gloss:next` and its additional example options; see its documentation for details.
+
+Pandoc Ling uses a fenced `ex` block with four lines prefixed by `|`: a language or example heading, the original text, aligned glosses, and the translation. Give it a unique label and refer to it with `[@label]`:
+
+```markdown
+::: {#turkish .ex formatGloss=true}
+| Turkish
+| çocuk-lar gel-di
+| child-PL come-PST
+| The children came.
+:::
+
+See [@turkish].
+```
+
+Labels must be unique across examples. Keep a Pandoc Ling example reference in its own citation brackets, separate from Zotero citations. A label used for an example should not also be used for a bibliography entry. The Cite picker does not currently list linguistic examples, so type their references in the note. Joplin's ordinary note preview may display the source rather than the typeset gloss; use Scholar's PDF preview. Check the result after switching between Markdown and rich text, since Joplin may alter specialised syntax.
+
+The pandoc-glossify format needs Pandoc 2.19 or later. Pandoc Ling examples additionally require the LaTeX packages `linguex`, `cgloss4e`, and `chngcntr`; install missing packages through your TeX distribution. Exported LaTeX and Overleaf projects need those packages too. Scholar uses the `linguex` output and a single numbering sequence; pandoc-ling's alternative LaTeX packages and chapter-based numbering are not supported. Very long examples may run beyond the available line width, and Pandoc Ling supports one gloss line per example. Inspect the PDF, especially with narrow or multi-column document styles.
+
+Both formats render uppercase grammatical abbreviations as small capitals. Scholar uses the document font's small capitals when available; otherwise it tries the TeX Gyre Termes font for those abbreviations alone. If that font is unavailable too, the abbreviations remain uppercase. Other text retains its document font. LaTeX exports use the same approach; a different TeX installation may use a different fallback. Some PDF viewers may copy small-cap characters as lowercase even when they look like capitals.
 
 ## Footnotes
 
@@ -286,6 +323,8 @@ The picker and reference lookup communicate with Zotero's Better BibTeX service 
 
 After changing an item in Zotero, use **Cite → Refresh references** to rebuild the preview. If Zotero was closed when a cited paper was built, Scholar retries automatically while the preview is open. Joplin's rich-text editor may escape citation brackets; Scholar interprets escaped citation brackets for previews and exports without changing the note. Put an escaped citation in inline code to display it literally. Other specialised Markdown constructs may still change when switching editors; inspect the Markdown and keep a backup before switching.
 
+To edit an existing bracketed Pandoc citation, place the cursor inside it in Joplin's **Markdown editor** and choose **Cite → Edit citation**. Set a page or another locator (for example `42`, `pp. 42–44`, or `ch. 2`), add a prefix or suffix, or omit the author. For citations containing multiple items, reorder or remove sources, or use **Add from Zotero**. **Open in Zotero** selects an item so you can edit its bibliographic details there. Save writes the changed citation to the note; cancel leaves it unchanged. If the note or cursor changes while the editor is open, Scholar refuses the save rather than overwriting your work. It can edit basic bracketed citations, including brackets escaped by Joplin's rich-text editor; more complex Pandoc citation markup and unbracketed narrative citations must currently be edited directly in Markdown. Zotero is needed to add or open items, but not to edit the citation text.
+
 ## Academic references
 
 Choose a style from **Citation style** above the preview. The plugin bundles APA 6 and 7, MLA, Chicago, Harvard, IEEE, NLM/Vancouver, AMA, ACS, ASA, APSA, ACM, AIP, CSE, Nature, Science, Cell, NEJM, Bluebook, OSCOLA, and other styles; no download is needed. The selection is saved as Joplin note data and syncs with the note; it does not modify the Markdown text. **Default / configured CSL** uses the CSL path in Scholar settings, or Pandoc's default style if none is set.
@@ -325,4 +364,4 @@ The default tests cover plugin behavior and use a simulated Pandoc. To also run 
 
 ## License
 
-The plugin source is licensed under [MIT](LICENSE). The bundled citation styles are licensed under [CC BY-SA 3.0](src/styles/LICENSE.txt), with author and attribution details in each CSL file. The packaged plugin also includes licenses for PDF.js and YAML.
+The plugin source is licensed under [MIT](LICENSE). The bundled citation styles are licensed under [CC BY-SA 3.0](src/styles/LICENSE.txt), with author and attribution details in each CSL file. The adapted glossing filters and their licenses are included under [src/vendor/glossing](src/vendor/glossing). The packaged plugin also includes licenses for PDF.js and YAML.

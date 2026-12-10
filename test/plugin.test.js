@@ -18,6 +18,34 @@ test('packages the manifest icons used by the Joplin plugin directory', async ()
   }
 });
 
+test('the packaged plugin finds gloss filters in Joplin’s installation directory', {skip:!process.env.SCHOLAR_TEST_PANDOC}, async () => {
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'scholar-plugin-sandbox-'));
+  const pluginDir = path.join(__dirname, '../dist');
+  const entry = path.join(temp, 'index.js');
+  // In Joplin's sandbox the executing bundle's __dirname is not the plugin directory.
+  await fs.writeFile(entry, await fs.readFile(path.join(pluginDir, 'index.js')));
+  const note = {id:'paper',title:'Linguistic examples',body:['```{#one .gloss}','çocuk-lar  gel-di','child-PL   come-PST',"'The children came.'",'```','','::: {#two .ex formatGloss=true}','| Turkish','| çocuk-lar gel-di','| child-PL come-PST','| The children came.',':::'].join('\n')};
+  let start, onMessage;
+  const sent = [];
+  global.joplin = {
+    plugins:{register:x=>{start=x.onStart;},installationDir:async()=>pluginDir},
+    contentScripts:{register:async()=>{}},
+    settings:{registerSection:async()=>{},registerSettings:async()=>{},values:async()=>({pandoc:process.env.SCHOLAR_TEST_PANDOC,engine:'/Library/TeX/texbin/xelatex',delay:500}),onChange:async()=>{}},
+    views:{panels:{create:async()=>'p',setHtml:async()=>{},addScript:async()=>{},postMessage:(_,m)=>sent.push(m),onMessage:async(_,fn)=>{onMessage=fn;},visible:async()=>true},menuItems:{create:async()=>{}},toolbarButtons:{create:async()=>{}}},
+    window:{loadChromeCssFile:async()=>{}},
+    commands:{register:async()=>{},execute:async()=>({ok:false,reason:'readonly'})},
+    data:{get:async()=>({items:[],has_more:false}),userDataGet:async()=>null},
+    workspace:{selectedNote:async()=>({...note}),onNoteChange:async()=>{},onNoteSelectionChange:async()=>{}},
+  };
+  try {
+    require(entry); await start(); await onMessage({type:'ready'});
+    for (let i=0; i<150 && !sent.some(m=>m.type==='pdf' || m.type==='error'); i++) await delay(100);
+    const error = sent.find(m=>m.type==='error');
+    assert.equal(error, undefined, error?.message);
+    assert.ok(sent.some(m=>m.type==='pdf'), 'Expected a PDF preview from the packaged plugin');
+  } finally { delete global.joplin; await fs.rm(temp,{recursive:true,force:true}); }
+});
+
 test('plugin rebuilds on edits, avoids stale note previews, and exports the selected note', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'scholar-plugin-'));
   const fake = path.join(root, 'pandoc');
@@ -33,7 +61,7 @@ test('plugin rebuilds on edits, avoids stale note previews, and exports the sele
   }
   let openedSnapshot;
   let callbacks = {}, sent = [], note = { id: 'a', title: 'First', body: 'Text' }, start, clipboard = '', panelHtml = '', panelVisible = true, commentSelection = null;
-  let noteTags = [];
+  let noteTags = [], headOverride = null;
   const commands = {}, toolbarButtons = [], cssFiles = [];
   const authorData = new Map(), migratedData = new Map(), styleData = new Map(), documentStyleData = new Map(), documentOptionsData = new Map();
   const storeFor = key => key.endsWith('authors-migrated') ? migratedData : key.endsWith('citation-style') ? styleData : key.endsWith('document-style') ? documentStyleData : key.endsWith('document-options') ? documentOptionsData : authorData;
@@ -46,8 +74,8 @@ test('plugin rebuilds on edits, avoids stale note previews, and exports the sele
     commands: {register:async command=>{commands[command.name]=command;}, execute:async(command,opts)=>{if(command==='editor.execCommand'){
       if(opts.name==='scholar__commentSnapshot') return commentSelection ? {ok:true,text:note.body,...commentSelection} : {ok:false,reason:'readonly'};
       if(opts.name==='scholar__insertComment') {const [expected,from,to,comment]=opts.args;if(note.body!==expected)return {ok:false,reason:'changed'};note.body=note.body.slice(0,from)+'<!-- scholar:highlight -->'+note.body.slice(from,to)+'<!-- scholar:end-highlight --><!-- '+comment+' -->'+note.body.slice(to);return {ok:true};}
-      if(opts.name==='scholar__citationSnapshot') return {ok:true,text:note.body,head:note.body.length};
-      if(opts.name==='scholar__applyLayout') {const [expected,head,change]=opts.args;if(note.body!==expected || head!==note.body.length)return {ok:false,reason:'changed'};note.body=note.body.slice(0,change.from)+change.insert+note.body.slice(change.to);return {ok:true};}
+      if(opts.name==='scholar__citationSnapshot') return {ok:true,text:note.body,head:headOverride ?? note.body.length};
+      if(opts.name==='scholar__applyLayout') {const [expected,head,change]=opts.args;if(note.body!==expected || head!==(headOverride ?? note.body.length))return {ok:false,reason:'changed'};note.body=note.body.slice(0,change.from)+change.insert+note.body.slice(change.to);if(headOverride !== null) headOverride=change.from+change.insert.length;return {ok:true};}
       if(opts.name==='scholar__insertCitation') {const [expected,head,reference,change]=opts.args;if(note.body!==expected || note.body.length!==head)return {ok:false,reason:'changed'};const edits=[{from:head,to:head,insert:reference},...(change?[change]:[])].sort((a,b)=>b.from-a.from);for(const edit of edits)note.body=note.body.slice(0,edit.from)+edit.insert+note.body.slice(edit.to);return {ok:true};}
       const [expected,oldHead,newHead]=opts.args;if(note.body!==expected)return {ok:false,reason:'changed'};note.body=newHead+note.body.slice(oldHead.length);return {ok:true};
     }}}, data:{ get:async([,id,relation])=>relation === 'tags' ? {items:noteTags.map(title=>({title})),has_more:false} : ({id,title:'Chapter',body:'# Chapter'}), userDataGet:async(_t,id,key)=>storeFor(key).get(id), userDataSet:async(_t,id,key,value)=>storeFor(key).set(id,value) }, clipboard:{writeText:async value=>{clipboard=value;}},
@@ -76,6 +104,21 @@ test('plugin rebuilds on edits, avoids stale note previews, and exports the sele
     assert.ok(sent.some(m=>m.type==='metadata' && m.noteId==='b' && m.metadata.fields.title==='Second' && m.metadata.titleFromNote));
     const previews = sent.filter(m=>m.type==='pdf');
     assert.equal(previews.length, 1); assert.equal(previews[0].title, 'Second');
+    note.body='A claim [@smith2020].'; headOverride=note.body.indexOf('smith')+2;
+    await callbacks.message({type:'editCitation'});
+    const edit=sent.findLast(message=>message.type==='citationEditOpened');
+    assert.equal(edit.items[0].key,'smith2020');
+    const changes=edit.items.map(item=>({...item,locator:'p. 42'}));
+    note.body+=' Changed elsewhere.';
+    await callbacks.message({type:'saveCitationEdit',revision:edit.revision,items:changes});
+    assert.match(sent.findLast(message=>message.type==='citationEditError').message,/note or cursor changed/i);
+    assert.match(note.body,/Changed elsewhere/);
+    note.body='A claim [@smith2020].';
+    await callbacks.message({type:'saveCitationEdit',revision:edit.revision,items:changes});
+    assert.equal(note.body,'A claim [@smith2020, p. 42].');
+    assert.ok(sent.some(message=>message.type==='citationEditSaved' && message.revision===edit.revision));
+    headOverride=null;
+    note.body='Different';
     commentSelection={from:0,to:9};
     await callbacks.message({type:'commentSnapshot'});
     assert.equal(sent.findLast(m=>m.type==='commentSelection').selected,'Different');

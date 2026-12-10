@@ -4,6 +4,36 @@ const http = require('http');
 // Cite As You Write runs on the user's computer; never send library data online.
 const DEFAULT_BASE = 'http://127.0.0.1:23119/better-bibtex/cayw';
 const DEFAULT_RPC = 'http://127.0.0.1:23119/better-bibtex/json-rpc';
+function lookupCitationItems(keys, libraryId = '', endpoint = DEFAULT_RPC) {
+  if (!Array.isArray(keys) || !keys.length) return Promise.resolve({});
+  if (libraryId && !/^\d+$/.test(libraryId)) return Promise.reject(new Error('The Zotero library ID must be a number.'));
+  const params = [keys, false];
+  if (libraryId) params.push(Number(libraryId));
+  const body = JSON.stringify({jsonrpc:'2.0', id:1, method:'item.pandoc_filter', params});
+  return new Promise((resolve, reject) => {
+    const request = http.request(endpoint, {method:'POST', headers:{'Content-Type':'application/json','Accept':'application/json','Content-Length':Buffer.byteLength(body)}}, response => {
+      let text = ''; response.setEncoding('utf8');
+      response.on('data', chunk => { text += chunk; if (text.length > 2 * 1024 * 1024) response.destroy(new Error('Zotero returned too much data.')); });
+      response.on('error', reject);
+      response.on('end', () => {
+        try {
+          const data = JSON.parse(text);
+          if (response.statusCode !== 200 || data.error || data.id !== 1 || !data.result?.items) throw new Error('Could not look up the cited items in Zotero.');
+          const found = {};
+          for (const key of keys) {
+            const item = data.result.items[key];
+            if (!item) continue;
+            const uri = /^https?:\/\/(?:www\.)?zotero\.org\/(users|groups)\/(\d+)\/items\/([A-Z0-9]{8})$/i.exec(item.uri || '');
+            found[key] = {title:typeof item.title === 'string' ? item.title : '', selectUrl:uri ? `zotero://select/${uri[1] === 'users' ? 'library' : 'groups/'+uri[2]}/items/${uri[3]}` : ''};
+          }
+          resolve(found);
+        } catch (error) { reject(error); }
+      });
+    });
+    request.setTimeout(5000, () => request.destroy(new Error('Zotero lookup timed out.')));
+    request.on('error', reject); request.end(body);
+  });
+}
 function exportBibliography(keys, libraryId = '', endpoint = DEFAULT_RPC) {
   if (!Array.isArray(keys) || !keys.length) return Promise.resolve('');
   if (libraryId && !/^\d+$/.test(libraryId)) return Promise.reject(new Error('The Zotero library ID must be a number.'));
@@ -79,4 +109,4 @@ async function copyCitation(clipboard, base = DEFAULT_BASE) {
   if (citation) await clipboard.writeText(citation);
   return citation;
 }
-module.exports = { chooseCitation, copyCitation, requestPicker, exportBibliography, DEFAULT_BASE, DEFAULT_RPC };
+module.exports = { chooseCitation, copyCitation, requestPicker, exportBibliography, lookupCitationItems, DEFAULT_BASE, DEFAULT_RPC };

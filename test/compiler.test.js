@@ -452,6 +452,24 @@ test('rich-text escaped citations reconnect to Zotero and render without modifyi
   } finally { await clean(tex); await new Promise(resolve => server.close(resolve)); }
 });
 
+test('an edited citation renders its locator and remains in the bibliography', { skip: !process.env.SCHOLAR_TEST_PANDOC }, async () => {
+  const {findCitation,serializeCitation} = require('../src/citation-edit');
+  const source='A claim [@smith2023].\n\n# References';
+  const selection=findCitation(source,source.indexOf('@smith2023')+2);
+  const items=selection.items.map(item=>({...item,locator:'p. 42'}));
+  const body=source.slice(0,selection.from)+serializeCitation(items,selection.items,selection.escaped)+source.slice(selection.to);
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'scholar-edit-citation-'));
+  const bib=path.join(root,'references.bib');
+  await fs.writeFile(bib,'@article{smith2023, author={Smith, Jane}, title={A study}, year={2023}}');
+  let result;
+  try {
+    result=await compile({id:'edit',title:'Paper',body},{},{pandoc:process.env.SCHOLAR_TEST_PANDOC,bibliography:bib,citationStyle:'apa'},'tex');
+    const output=result.output.toString();
+    assert.match(output,/Smith, 2023, p\. 42/);
+    assert.match(output,/A study/i);
+  } finally { await clean(result); await fs.rm(root,{recursive:true,force:true}); }
+});
+
 test('combines embedded references with new Zotero citations', { skip: !process.env.SCHOLAR_TEST_PANDOC }, async () => {
   const http = require('node:http');
   const calls = [];

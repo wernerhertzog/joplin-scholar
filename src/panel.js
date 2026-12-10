@@ -197,6 +197,44 @@ const citationResult = document.querySelector('#citation-result');
 const copyCitationResult = document.querySelector('#copy-citation-result');
 const citationKinds = [...document.querySelectorAll('[data-citation-kind]')];
 let citationTargets = [], citationNoteId = null, citationRevision = null, citationKind = null, citationEditorError = '', citationRefreshTimer = null;
+const citationEditPanel = document.querySelector('#citation-edit-panel');
+const citationEditItems = document.querySelector('#citation-edit-items');
+const citationEditStatus = document.querySelector('#citation-edit-status');
+const citationAdd = document.querySelector('#citation-add-source');
+const citationSave = document.querySelector('#citation-save');
+let citationEdit = null;
+function renderCitationEdit() {
+  citationEditItems.replaceChildren();
+  if (!citationEdit) return;
+  for (const [index, item] of citationEdit.items.entries()) {
+    const row = document.createElement('div'); row.className = 'citation-edit-item';
+    const title = document.createElement('strong'); title.className='citation-item-title';
+    title.textContent = citationEdit.details[item.key]?.title || item.key;
+    const key = document.createElement('span'); key.className='hint'; key.textContent = ` @${item.key}`;
+    const heading = document.createElement('div'); heading.append(title, key); row.append(heading);
+    const fields = document.createElement('div'); fields.className='citation-edit-fields';
+    for (const [name, labelText, placeholder] of [['locator','Page or other locator','e.g. 42, pp. 42–44, ch. 2'],['prefix','Prefix','e.g. see'],['suffix','Suffix','e.g. emphasis added']]) {
+      const label = document.createElement('label'); label.textContent = labelText;
+      const input = document.createElement('input'); input.type='text'; input.value=item[name]; input.placeholder=placeholder;
+      input.addEventListener('input', () => { item[name]=input.value; }); label.append(input); fields.append(label);
+    }
+    row.append(fields);
+    const omitLabel = document.createElement('label'); omitLabel.className='corresponding-choice';
+    const omit = document.createElement('input'); omit.type='checkbox'; omit.checked=item.suppress; omit.addEventListener('change',()=>{item.suppress=omit.checked;});
+    omitLabel.append(omit, document.createTextNode(' Omit author')); row.append(omitLabel);
+    const actions = document.createElement('div'); actions.className='actions';
+    function action(label, handler, disabled = false) { const button=document.createElement('button'); button.type='button'; button.textContent=label; button.disabled=disabled; button.addEventListener('click',handler); actions.append(button); }
+    action('Move up',()=>{[citationEdit.items[index-1],citationEdit.items[index]]=[citationEdit.items[index],citationEdit.items[index-1]];renderCitationEdit();},index===0);
+    action('Move down',()=>{[citationEdit.items[index+1],citationEdit.items[index]]=[citationEdit.items[index],citationEdit.items[index+1]];renderCitationEdit();},index===citationEdit.items.length-1);
+    action('Remove',()=>{citationEdit.items.splice(index,1);renderCitationEdit();},citationEdit.items.length===1);
+    action('Open in Zotero',()=>send({type:'openCitationInZotero',revision:citationEdit.revision,key:item.key}));
+    row.append(actions); citationEditItems.append(row);
+  }
+}
+document.querySelector('#edit-citation').addEventListener('click',()=>{if (citationEdit && !window.confirm('Discard the current citation draft and edit another citation?')) return;citationStatus.textContent='Reading the citation at the cursor…';send({type:'editCitation'});});
+citationAdd.addEventListener('click',()=>{if (!citationEdit) return; citationAdd.disabled=true; citationEditStatus.textContent='Choose sources in Zotero…'; send({type:'addCitationSources',revision:citationEdit.revision});});
+citationSave.addEventListener('click',()=>{if (!citationEdit) return; citationSave.disabled=true; citationEditStatus.textContent='Saving…'; send({type:'saveCitationEdit',revision:citationEdit.revision,items:citationEdit.items});});
+document.querySelector('#citation-cancel').addEventListener('click',()=>{if (citationEdit) send({type:'cancelCitationEdit',revision:citationEdit.revision});citationEdit=null;citationEditPanel.hidden=true;});
 function positionCiteMenu() {
   if (!citeMenu.open) return;
   const popup = citeMenu.querySelector('.cite-options');
@@ -390,6 +428,15 @@ webviewApi.onMessage(event => {
     citationStatus.textContent = !citationNoteId ? 'Select a note first.' : citationEditorError || (citationKind ? 'Choose an item to insert its reference at the cursor.' : 'Choose a source to insert a reference.');
   }
   if (message.type === 'citationTargetsDirty' && citeMenu.open) { clearTimeout(citationRefreshTimer); citationRefreshTimer = setTimeout(() => { if (citeMenu.open) send({type:'loadCitationTargets'}); }, 350); }
+  if (message.type === 'paperChanged' && citationEdit) { citationAdd.disabled=true; citationSave.disabled=true; citationEditStatus.textContent='The selected note changed. Your draft remains here; copy any needed fields or cancel before editing another citation.'; }
+  if (message.type === 'citationEditOpened') { citationEdit={revision:message.revision,items:message.items,details:{}}; citationAdd.disabled=false; citationSave.disabled=false; citationEditStatus.textContent=''; citeMenu.open=false; openTool(null); citationEditPanel.hidden=false; renderCitationEdit(); }
+  if (message.type === 'citationEditDetails' && citationEdit?.revision === message.revision) { Object.assign(citationEdit.details,message.items); for (const [i,item] of citationEdit.items.entries()) { const title=citationEditItems.children[i]?.querySelector('.citation-item-title'); if (title) title.textContent=citationEdit.details[item.key]?.title || item.key; } }
+  if (message.type === 'citationEditDetailsUnavailable' && citationEdit?.revision === message.revision) citationEditStatus.textContent='Zotero is unavailable; you can still edit this citation. Start Zotero to add sources or open an item.';
+  if (message.type === 'citationEditPicking' && citationEdit?.revision === message.revision) { citationAdd.disabled=true; citationEditStatus.textContent='Choose sources in Zotero…'; }
+  if (message.type === 'citationEditPickCancelled' && citationEdit?.revision === message.revision) { citationAdd.disabled=false; citationEditStatus.textContent='No sources added.'; }
+  if (message.type === 'citationEditSourcesAdded' && citationEdit?.revision === message.revision) { citationAdd.disabled=false; citationEdit.items.push(...message.items); citationEditStatus.textContent='Sources added. Save to update the note.'; renderCitationEdit(); }
+  if (message.type === 'citationEditSaved' && citationEdit?.revision === message.revision) { citationEdit=null; citationEditPanel.hidden=true; citationStatus.textContent='Citation updated.'; }
+  if (message.type === 'citationEditError' && citationEdit?.revision === message.revision) { citationAdd.disabled=false; citationSave.disabled=false; citationEditStatus.textContent=message.message; }
   if (message.type === 'citationPicking') { document.querySelector('#pick-citation').disabled = true; citationResult.hidden = true; copyCitationResult.hidden = true; citationStatus.textContent = 'Choose a source in Zotero…'; }
   if (message.type === 'citationCancelled') { document.querySelector('#pick-citation').disabled = false; citationStatus.textContent = 'No citation selected.'; }
   if (message.type === 'citationInserted') { document.querySelector('#pick-citation').disabled = false; citationStatus.textContent = message.message; citationKind = null; renderCitationTargets(); }

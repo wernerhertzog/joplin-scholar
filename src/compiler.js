@@ -20,6 +20,8 @@ const { prepareCommentBlocks, transformReviewComments } = require('./review-comm
 const { mayHaveBibliographyHeading, placeBibliography } = require('./bibliography-placement');
 const { fallbackKeywords } = require('./note-keywords');
 const { restoreRichTextCitations } = require('./rich-text-citations');
+const {indexGlosses, mayHaveGlosses, bibliographyCitationKeys} = require('./glossing');
+const {glossSmallCapsPreamble} = require('./gloss-smallcaps');
 const landscape = require('./landscape-table');
 const {zipSync, strToU8} = require('fflate');
 const MARKDOWN_FORMAT = 'markdown+tex_math_single_backslash';
@@ -37,10 +39,10 @@ function citationKeys(document) {
   return [...keys];
 }
 
-async function readPandocDocument(dir, options) {
+async function readPandocDocument(dir, options, filename = 'paper.md') {
   let ast;
   try {
-    const result = await run(options.pandoc || 'pandoc', ['paper.md', `--from=${MARKDOWN_FORMAT}`, '--to=json'], {cwd:dir, env:processEnvironment(), timeout:30000, maxBuffer:20 * 1024 * 1024});
+    const result = await run(options.pandoc || 'pandoc', [filename, `--from=${MARKDOWN_FORMAT}`, '--to=json'], {cwd:dir, env:processEnvironment(), timeout:30000, maxBuffer:20 * 1024 * 1024});
     ast = JSON.parse(result.stdout);
   } catch (error) {
     if (error.code === 'ENOENT') throw new Error('Pandoc could not be found. Install Pandoc or set its full path in Joplin Scholar settings.');
@@ -49,9 +51,9 @@ async function readPandocDocument(dir, options) {
   return ast;
 }
 
-async function bibliographyFromZotero(dir, options, document = null, embeddedIds = new Set()) {
+async function bibliographyFromZotero(dir, options, document = null, embeddedIds = new Set(), selectedKeys = null) {
   const ast = document || await readPandocDocument(dir, options);
-  const keys = citationKeys(ast).filter(key => !embeddedIds.has(key));
+  const keys = (selectedKeys || citationKeys(ast)).filter(key => !embeddedIds.has(key));
   if (keys.includes('*')) throw new Error('Listing every Zotero item with nocite: @* is not supported in direct mode. Use a bibliography file for this paper.');
   if (!keys.length) return '';
   const content = await exportBibliography(keys, options.zoteroLibrary || '', options.zoteroEndpoint);
@@ -211,10 +213,20 @@ async function compile(note, data, options, format) {
     const hasReviewComments = /<!--|(?:`{3,}|~{3,})\s*\{comment(?:\s*[,}])/i.test(note.body || '');
     const mayPlaceBibliography = mayHaveBibliographyHeading(note.body);
     const mayHaveLandscapeTables = /\{[^\n{}]*\.landscape-table(?:\s|\})/i.test(note.body || '');
-    if (adapter || equations || crossReferences || hasReviewComments || mayPlaceBibliography || mayHaveLandscapeTables || mayContainLists(note.body) || ((hasKeywords || showWordCount) && !options.template)) parsed = await readPandocDocument(dir, options);
+    if (adapter || equations || crossReferences || hasReviewComments || mayPlaceBibliography || mayHaveLandscapeTables || mayHaveGlosses(note.body) || mayContainLists(note.body) || ((hasKeywords || showWordCount) && !options.template)) parsed = await readPandocDocument(dir, options);
+    const glosses = parsed ? indexGlosses(parsed) : {blocks:[],ids:new Set(),glossTexts:[]};
+    const hasLingGlosses = glosses.blocks.some(block=>block.kind === 'ling');
+    if (hasLingGlosses && metadata?.latexPackage && metadata.latexPackage !== 'linguex') throw new Error('Pandoc-ling examples currently require the default linguex package. Remove latexPackage from the note metadata.');
+    if (hasLingGlosses && (metadata?.restartAtChapter || metadata?.addChapterNumber)) throw new Error('Chapter-based pandoc-ling example numbering is not supported when sharing Scholar’s example numbering.');
+    let extraGlossKeys = [];
+    if (glosses.glossTexts.length) {
+      await fs.writeFile(path.join(dir,'scholar-gloss-citations.md'),glosses.glossTexts.join('\n\n'),'utf8');
+      extraGlossKeys = bibliographyCitationKeys(await readPandocDocument(dir, options, 'scholar-gloss-citations.md'), glosses);
+    }
+    const paperCitationKeys = parsed && glosses.blocks.length ? [...new Set([...bibliographyCitationKeys(parsed,glosses), ...extraGlossKeys])] : parsed ? citationKeys(parsed) : null;
     const containsLandscape = node => Array.isArray(node) ? node.some(containsLandscape) : !!node && typeof node === 'object' && ((node.t === 'Div' && node.c?.[0]?.[1]?.includes('landscape-table')) || Object.values(node).some(containsLandscape));
     const hasLandscapeTables = !!(mayHaveLandscapeTables && parsed && containsLandscape(parsed.blocks));
-    const bibliographyMayNeedPlacement = !!(parsed && mayPlaceBibliography && metadata?.['suppress-bibliography'] !== true && citationKeys(parsed).length);
+    const bibliographyMayNeedPlacement = !!(parsed && mayPlaceBibliography && metadata?.['suppress-bibliography'] !== true && paperCitationKeys.length);
     const depth = parsed ? maximumListDepth(parsed.blocks || []) : 0;
     if (depth > MAX_LIST_DEPTH) throw new Error(`This note has ${depth} nested list or quote levels. Joplin Scholar supports up to ${MAX_LIST_DEPTH} levels.`);
     const compat = '\\usepackage{graphicx}\n\\makeatletter\n\\@ifundefined{KV@Gin@alt}{\\define@key{Gin}{alt}{}}{}\n\\makeatother\n';
@@ -224,8 +236,9 @@ async function compile(note, data, options, format) {
     const lineNumbers = documentOptions.lineNumbers === 'on' ? '\\usepackage{lineno}\n\\AtBeginDocument{\\linenumbers}\n' : documentOptions.lineNumbers === 'off' ? '\\makeatletter\n\\AtBeginDocument{\\@ifundefined{nolinenumbers}{}{\\nolinenumbers}}\n\\makeatother\n' : '';
     const commentsPreamble = documentOptions.showComments && hasReviewComments ? '\\setlength{\\marginparwidth}{2cm}\n\\usepackage[textsize=small]{todonotes}\n' + ((note.body || '').includes('<!-- scholar:highlight -->') ? '\\usepackage{soul}\n\\sethlcolor{yellow}\n' : '') : '';
     const landscapePreamble = adapter === 'revtex' ? landscape.preamble.replace('\\usepackage{pdflscape}\n', '') : landscape.preamble;
-    await fs.writeFile(path.join(dir, 'scholar-compat.tex'), compat + bookPreamble + bookAbstract + lineNumbers + commentsPreamble + (hasLandscapeTables ? landscapePreamble : '') + (depth > 4 ? deepListPreamble() : ''));
-    if (equations || crossReferences || hasReviewComments || bibliographyMayNeedPlacement || adapter || ((hasKeywords || showWordCount) && !options.template)) {
+    const lingPreamble = hasLingGlosses ? '\\usepackage{linguex}\n\\renewcommand{\\theExLBr}{}\n\\renewcommand{\\theExRBr}{}\n\\newcommand{\\jdg}[1]{\\makebox[0.4em][r]{\\normalfont#1\\ignorespaces}}\n\\usepackage{chngcntr}\n' : '';
+    await fs.writeFile(path.join(dir, 'scholar-compat.tex'), compat + bookPreamble + bookAbstract + lineNumbers + commentsPreamble + lingPreamble + (glosses.blocks.length ? glossSmallCapsPreamble : '') + (hasLandscapeTables ? landscapePreamble : '') + (depth > 4 ? deepListPreamble() : ''));
+    if (equations || crossReferences || hasReviewComments || bibliographyMayNeedPlacement || adapter || glosses.blocks.length || ((hasKeywords || showWordCount) && !options.template)) {
       document = equations ? transformEquations(parsed) : parsed;
       if (hasReviewComments) transformReviewComments(document, documentOptions.showComments);
       if (crossReferences) transformCrossReferences(document, {sectionsNumbered:metadata?.numbersections ?? layout.numbersections ?? false, sectionDepth:metadata?.secnumdepth ?? layout.secnumdepth ?? 5, chapterStyle:!!style.chapterStyle && classMatches});
@@ -244,6 +257,13 @@ async function compile(note, data, options, format) {
       await fs.writeFile(path.join(dir, 'paper.json'), JSON.stringify(document), 'utf8');
     }
     const args = [document ? 'paper.json' : 'paper.md', document ? '--from=json' : `--from=${MARKDOWN_FORMAT}`, '--standalone', '--include-in-header=scholar-compat.tex'];
+    if (glosses.blocks.length) {
+      const filters = [glosses.blocks.some(block=>block.kind === 'glossify') && 'pandoc-glossify.lua', glosses.blocks.some(block=>block.kind === 'ling') && 'pandoc-ling.lua'].filter(Boolean);
+      for (const name of filters) {
+        await fs.copyFile(path.join(options.pluginDir || __dirname,'vendor','glossing',name),path.join(dir,name));
+        args.push(`--lua-filter=${name}`);
+      }
+    }
     if (style.chapterStyle && classMatches) args.push('--top-level-division=chapter');
     if (Object.keys(layout).length) {
       await fs.writeFile(path.join(dir, 'scholar-layout.json'), JSON.stringify(layout), 'utf8');
@@ -290,11 +310,11 @@ async function compile(note, data, options, format) {
     let inlineOnly = false;
     if (inlineReferences.length && emptyBibliography) {
       const ast = document || parsed || await readPandocDocument(dir, options);
-      inlineOnly = citationKeys(ast).every(key => embeddedIds.has(key));
+      inlineOnly = (paperCitationKeys || citationKeys(ast)).every(key => embeddedIds.has(key));
     }
     if (source === 'file' && !options.bibliography && !metadataBibliography && !inlineOnly) throw new Error('Choose a bibliography file in Joplin Scholar settings for citations not included in the note.');
     const bibliography = inlineOnly ? '' : source === 'zotero' || (source === 'auto' && !options.bibliography && !metadataBibliography)
-      ? await bibliographyFromZotero(dir, options, document || parsed, embeddedIds) : options.bibliography;
+      ? await bibliographyFromZotero(dir, options, document || parsed, embeddedIds, paperCitationKeys) : options.bibliography;
     if (bibliography) args.push('--citeproc', `--bibliography=${bibliography}`);
     else if (metadataBibliography || inlineReferences.length) args.push('--citeproc');
     if (bibliography || metadataBibliography || inlineReferences.length) {

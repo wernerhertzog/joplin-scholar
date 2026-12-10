@@ -83,3 +83,5 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 11px ui-monospace, m
 .citation-targets { display: grid; gap: 3px; max-height: 150px; overflow: auto; }
 .citation-targets[hidden] { display: none; }
 .citation-targets button { text-align: left; overflow-wrap: anywhere; }
+.citation-edit-item { display:grid; gap:7px; padding:8px 0; border-top:1px solid var(--joplin-divider-color, #aab1ba); overflow-wrap:anywhere; }
+.citation-edit-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:7px; }

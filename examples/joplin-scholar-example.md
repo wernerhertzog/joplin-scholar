@@ -160,6 +160,33 @@ Check this paragraph with a coauthor.
 
 Review mode needs the LaTeX `todonotes` package; highlighted passages also need `soul`. Comments are treated as plain text. The **Add comment** action currently supports plain selections on one source line, outside code and mathematics.
 
+[pagebreak]
+
+## Interlinear linguistic examples
+
+Write a numbered interlinear gloss in the Markdown editor using a fenced `gloss` block. Use spaces to align the start of each word with its gloss; Scholar typesets them in columns. The label after `#` gives the example a stable name:
+
+```{#children .gloss}
+çocuk-lar  gel-di
+child-PL   come-PST
+'The children came.'
+```
+
+The reference `@gloss:children` links to the example: see @gloss:children. Its number updates when examples are inserted or moved. Scholar also accepts Pandoc Ling syntax. To try it, copy the following lines into the note outside this code block:
+
+```text
+::: {#turkish .ex formatGloss=true}
+| Turkish
+| çocuk-lar gel-di
+| child-PL come-PST
+| The children came.
+:::
+
+See [@turkish].
+```
+
+Pandoc Ling examples need the `linguex`, `cgloss4e`, and `chngcntr` LaTeX packages. Check the PDF for long examples, since the available space depends on the document style. The documentation explains both formats.
+
 ## Footnotes
 
 A footnote can clarify a point without interrupting the main text.[^example] This note uses the GitHub-style `[^label]` syntax. Scholar also accepts Pandoc inline footnotes and its own `{{fn: ...}}` marker; the **Footnote** control can create a marker for copying into the note.{{fn: This footnote was produced by Scholar's own marker syntax.}}

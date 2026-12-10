@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
-const { chooseCitation, copyCitation, exportBibliography } = require('../src/zotero');
+const { chooseCitation, copyCitation, exportBibliography, lookupCitationItems } = require('../src/zotero');
 
 async function withPicker(handler, run) {
   const server = http.createServer(handler);
@@ -22,6 +22,24 @@ test('opens the Better BibTeX picker and preserves multi-item Pandoc citations',
     assert.equal(seen[0].get('probe'), '1');
     assert.equal(seen[1].get('format'), 'pandoc');
     assert.equal(seen[1].get('brackets'), '1');
+  });
+});
+
+test('looks up citation titles and constructs only safe Zotero item links', async () => {
+  let requestBody;
+  await withPicker((request, response) => {
+    let body=''; request.on('data', chunk=>body+=chunk); request.on('end',()=>{
+      requestBody=JSON.parse(body);
+      response.writeHead(200,{'Content-Type':'application/json'});
+      response.end(JSON.stringify({id:1,result:{items:{a:{title:'An article',uri:'http://zotero.org/users/42/items/ABCDEFG1'},b:{title:'Group item',uri:'http://zotero.org/groups/123/items/ABCDEFG2'},c:{title:'Unsafe',uri:'https://example.org/groups/123/items/ABCDEFG3'}}}}));
+    });
+  }, async endpoint=>{
+    const items=await lookupCitationItems(['a','b','c'],'7',endpoint);
+    assert.deepEqual(requestBody.params,[['a','b','c'],false,7]);
+    assert.equal(items.a.selectUrl,'zotero://select/library/items/ABCDEFG1');
+    assert.equal(items.b.selectUrl,'zotero://select/groups/123/items/ABCDEFG2');
+    assert.equal(items.c.selectUrl,'');
+    assert.equal(items.a.title,'An article');
   });
 });
 
